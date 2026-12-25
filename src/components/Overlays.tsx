@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
-import { designViewport } from '../lib/scale';
 
 export function ModalSheet({
   open,
@@ -375,9 +374,8 @@ export function ContextMenuOverlay({
   onHoverIndex: (idx: number) => void;
   onClose: () => void;
 }) {
-  const vp = designViewport();
-  const menuLeft = Math.min(anchor.x, Math.max(24, vp.width - 292));
-  const menuTop = Math.min(anchor.y, Math.max(24, vp.height - (items.length * 48 + 44)));
+  const menuLeft = Math.min(anchor.x, Math.max(24, window.innerWidth - 292));
+  const menuTop = Math.min(anchor.y, Math.max(24, window.innerHeight - (items.length * 48 + 44)));
 
   return (
     <AnimatePresence initial={false}>

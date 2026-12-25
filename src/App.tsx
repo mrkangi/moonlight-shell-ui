@@ -38,7 +38,6 @@ import {
 } from './lib/bridge';
 import { DEFAULT_PREFS, DEMO_APPS, DEMO_HOSTS } from './lib/mockData';
 import { EASE_OUT, VIEW_TRANSITION } from './lib/motion';
-import { designRect, designViewport, useUiScale } from './lib/scale';
 import {
   GLYPHS,
   type AppRecord,
@@ -84,7 +83,6 @@ function readBootQuery() {
 
 export default function App() {
   const clock = useClock();
-  const uiScale = useUiScale();
   const bootRef = useRef(readBootQuery());
   const boot = bootRef.current;
   const caps = useMemo(() => getPlatformCaps(), []);
@@ -899,7 +897,7 @@ export default function App() {
         const getHostAnchor = () => {
           const el = document.getElementById(`host-tile-${Math.min(hostIdx, Math.max(0, hosts.length - 1))}`);
           if (el) {
-            const r = designRect(el);
+            const r = el.getBoundingClientRect();
             return { x: r.right + 16, y: r.top };
           }
           return { x: 230, y: 112 };
@@ -949,7 +947,7 @@ export default function App() {
         const getAppAnchor = () => {
           const el = document.getElementById(`app-slot-${appIdx}`);
           if (el) {
-            const r = designRect(el);
+            const r = el.getBoundingClientRect();
             return { x: r.right + 16, y: r.top };
           }
           return { x: 280, y: 124 };
@@ -971,7 +969,7 @@ export default function App() {
           if (action === 'left') setAppFocus('topBack');
           else if (action === 'down' && apps.length > 0) setAppFocus('rail');
           else if (action === 'confirm' && selectedApp) {
-            openAppOptions(selectedApp, { x: designViewport().width - 310, y: 74 });
+            openAppOptions(selectedApp, { x: window.innerWidth - 310, y: 74 });
           }
         } else if (appFocus === 'rail') {
           if (action === 'left') setAppIdx((i) => Math.max(0, i - 1));
@@ -1149,19 +1147,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        className="shell"
-        style={
-          uiScale.scale < 1
-            ? {
-                width: uiScale.width,
-                height: uiScale.height,
-                transform: `scale(${uiScale.scale})`,
-                transformOrigin: 'top left',
-              }
-            : undefined
-        }
-      >
+      <div className="shell">
         <div className="ambient" />
 
         {/* Live blurred box-art backdrop (Apps view) */}
@@ -1254,7 +1240,7 @@ export default function App() {
                   aria-label="应用选项"
                   onMouseEnter={() => setAppFocus('topOptions')}
                   onClick={() => {
-                    if (selectedApp) openAppOptions(selectedApp, { x: designViewport().width - 310, y: 74 });
+                    if (selectedApp) openAppOptions(selectedApp, { x: window.innerWidth - 310, y: 74 });
                   }}
                 >
                   <MoreHorizontal size={18} />

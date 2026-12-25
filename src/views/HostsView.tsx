@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Lock, Monitor, Plus } from 'lucide-react';
 import type { HostRecord } from '../lib/types';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
-import { designRect } from '../lib/scale';
 
 export type HostFocusZone = 'topAdd' | 'topSettings' | 'rail' | 'cta' | 'options';
 
@@ -43,7 +42,7 @@ export function HostsView({
   const openMenuAt = (host: HostRecord, idx: number) => {
     const el = tileRefs.current[idx];
     if (el) {
-      const r = designRect(el);
+      const r = el.getBoundingClientRect();
       onOpenOptions(host, { x: r.right + 16, y: r.top });
     } else {
       onOpenOptions(host, { x: 240, y: 112 });
