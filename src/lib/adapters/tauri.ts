@@ -1,0 +1,145 @@
+import { DEFAULT_PREFS } from '../mockData';
+import type { PlatformAdapter, RpcEventMessage } from '../platform';
+import type { AppRecord, HostRecord, ShellState, StreamPrefs } from '../types';
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
+  return tauriInvoke<T>(cmd, args);
+}
+
+function rpcCall<T>(
+  method: string,
+  params?: Record<string, unknown>,
+  customPath?: string
+): Promise<T> {
+  return invoke<T>('rpc_call', {
+    method,
+    params: params ?? {},
+    customPath: customPath ?? '',
+  });
+}
+
+export const tauriAdapter: PlatformAdapter = {
+  capabilities: {
+    kind: 'tauri',
+    isNative: true,
+    supportsShellMode: true,
+    supportsCustomBinaryPath: true,
+    supportsGamepadCombos: true,
+    supportsVirtualDisplay: false,
+    supportsNativeSettings: false,
+    supportsWake: true,
+    supportsRename: true,
+    supportsAppHiddenToggle: true,
+    supportsAppDirectLaunch: true,
+    supportsQuitShell: true,
+    nativeKeyForwarding: false,
+  },
+
+  startDaemon(customPath) {
+    return invoke<string>('start_rpc', { customPath });
+  },
+
+  async subscribeEvents(handler: (msg: RpcEventMessage) => void) {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen<RpcEventMessage>('moonlight-rpc', (ev) => handler(ev.payload));
+  },
+
+  async loadState(): Promise<ShellState> {
+    try {
+      const raw = await invoke<string | null>('load_state');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ShellState>;
+        return {
+          hosts: [],
+          prefs: { ...DEFAULT_PREFS, ...(parsed.prefs ?? {}) },
+        };
+      }
+    } catch {
+      // Fallback to defaults
+    }
+    return { hosts: [], prefs: DEFAULT_PREFS };
+  },
+
+  async saveState(state: ShellState) {
+    await invoke('save_state', { json: JSON.stringify(state, null, 2) });
+  },
+
+  async setDisplayMode(mode: StreamPrefs['shellMode']) {
+    await invoke('set_display_mode', { mode });
+  },
+
+  async quitShell() {
+    await invoke('quit_shell');
+  },
+
+  findBinary(customPath) {
+    return invoke<string | null>('find_moonlight_binary', { customPath });
+  },
+
+  async openNativeSettings() {},
+
+  getHosts(customPath) {
+    return rpcCall<HostRecord[]>('getHosts', {}, customPath);
+  },
+
+  async addHost(address, customPath) {
+    await rpcCall('addHost', { address }, customPath);
+  },
+
+  async renameHost(uuid, name, customPath) {
+    await rpcCall('renameHost', { uuid, name }, customPath);
+  },
+
+  async deleteHost(uuid, customPath) {
+    await rpcCall('deleteHost', { uuid }, customPath);
+  },
+
+  async wakeHost(host, customPath) {
+    await rpcCall('wakeHost', { uuid: host.uuid ?? host.id }, customPath);
+  },
+
+  listApps(host, customPath) {
+    return rpcCall<AppRecord[]>(
+      'listApps',
+      { uuid: host.uuid ?? host.id, includeHidden: false },
+      customPath
+    );
+  },
+
+  async setAppHidden(host, appId, hidden, customPath) {
+    await rpcCall('setAppHidden', { uuid: host.uuid ?? host.id, appId, hidden }, customPath);
+  },
+
+  async setAppDirectLaunch(host, appId, directLaunch, customPath) {
+    await rpcCall(
+      'setAppDirectLaunch',
+      { uuid: host.uuid ?? host.id, appId, directLaunch },
+      customPath
+    );
+  },
+
+  pairHost(host, pin, customPath) {
+    return rpcCall<{ pin: string }>(
+      'pairHost',
+      { uuid: host.uuid ?? host.id, pin },
+      customPath
+    );
+  },
+
+  async quitApp(host, customPath) {
+    await rpcCall('quitApp', { uuid: host.uuid ?? host.id }, customPath);
+  },
+
+  async syncPrefs(prefs, customPath) {
+    await rpcCall('setPrefs', { ...prefs }, customPath);
+  },
+
+  async startStream(host, app, prefs) {
+    await rpcCall(
+      'startStream',
+      { uuid: host.uuid ?? host.id, appId: app.id, prefs: { ...prefs } },
+      prefs.moonlightPath
+    );
+  },
+};
