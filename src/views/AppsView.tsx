@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { AppRecord, StreamPrefs } from '../lib/types';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
+import { designRect } from '../lib/scale';
 
 export type AppFocusZone = 'topBack' | 'topOptions' | 'rail' | 'cta' | 'quit' | 'options';
 
@@ -45,7 +46,7 @@ export function AppsView({
   const openMenuAt = (app: AppRecord, idx: number) => {
     const el = slotRefs.current[idx];
     if (el) {
-      const r = el.getBoundingClientRect();
+      const r = designRect(el);
       onOpenOptions(app, { x: r.right + 16, y: r.top });
     } else {
       onOpenOptions(app, { x: 280, y: 120 });
