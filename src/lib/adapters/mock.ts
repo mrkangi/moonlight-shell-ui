@@ -16,6 +16,16 @@ const HOST_OVERRIDES_KEY = 'moonlight-shell-host-overrides-v1';
 type OverrideMap = Record<string, Record<string, SettingPrimitive>>;
 
 function loadMockOverrides(): OverrideMap {
+  if (typeof window !== 'undefined' && window.location.search.includes('demoOverrides=1')) {
+    return {
+      'host-main': {
+        'video.resolution': '3840x2160',
+        'video.bitrateKbps': 80000,
+        'video.hdr': false,
+        'audio.config': '5.1-surround',
+      },
+    };
+  }
   try {
     const raw = localStorage.getItem(HOST_OVERRIDES_KEY);
     if (raw) return JSON.parse(raw) as OverrideMap;

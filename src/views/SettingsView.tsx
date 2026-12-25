@@ -18,6 +18,7 @@ import {
 import { MonoSlider, MonoSwitch, SegBar } from '../components/Controls';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
 import {
+  formatSettingValue,
   formatSliderValue,
   isSettingEnabled,
   shouldUseSegment,
@@ -50,21 +51,59 @@ export interface FlatSettingEntry {
   enabled: boolean;
 }
 
+export type SettingsFocusZone = 'cats' | 'search' | 'filter' | 'resetAll' | 'rows';
+
+const SEARCH_ALIASES: Record<string, string[]> = {
+  码率: ['malv', 'ml', 'bitrate'],
+  分辨率: ['fenbianlv', 'fbl', 'resolution', 'res'],
+  帧率: ['zhenlv', 'zl', 'fps', 'hz'],
+  手柄: ['shoubing', 'sb', 'gamepad', 'controller', 'joy'],
+  音频: ['yinpin', 'yp', 'audio', 'sound', 'shengdao'],
+  声道: ['shengdao', 'sd', 'surround'],
+  触控: ['chukong', 'ck', 'touch', 'trackpad'],
+  触摸: ['chumo', 'cm', 'touch'],
+  延迟: ['yanchi', 'yc', 'latency', 'pacing'],
+  性能: ['xingneng', 'xn', 'perf', 'overlay', 'stats'],
+  虚拟: ['xuni', 'xn', 'xnp', 'virtual', 'vdisplay'],
+  编码: ['bianma', 'bm', 'codec', 'h264', 'hevc', 'av1'],
+  解码: ['jiema', 'jm', 'decoder', 'hw', 'sw'],
+  鼠标: ['shubiao', 'sb', 'mouse'],
+  键盘: ['jianpan', 'jp', 'keyboard', 'key'],
+  震动: ['zhendong', 'zd', 'rumble', 'vibrate'],
+  语言: ['yuyan', 'yy', 'lang', 'language'],
+  全屏: ['quanping', 'qp', 'fullscreen'],
+  陀螺: ['tuluo', 'tl', 'gyro', 'motion', 'sensor'],
+  垂直同步: ['chuizhi', 'cztb', 'vsync'],
+  自定义: ['zidingyi', 'zdy', 'custom', 'override'],
+};
+
+function matchesSearch(hay: string, query: string): boolean {
+  if (hay.includes(query)) return true;
+  for (const [term, aliases] of Object.entries(SEARCH_ALIASES)) {
+    if (hay.includes(term) && aliases.some((a) => a.includes(query) || query.includes(a))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getVisibleSettingEntries(
   schema: SettingsSchema,
   activeCatId: string,
   searchQuery: string,
-  values: Record<string, SettingPrimitive>
+  values: Record<string, SettingPrimitive>,
+  onlyOverridden = false
 ): FlatSettingEntry[] {
   const q = searchQuery.trim().toLowerCase();
   const entries: FlatSettingEntry[] = [];
 
-  if (q.length > 0) {
+  if (q.length > 0 || onlyOverridden) {
     for (const cat of schema.categories) {
       for (const grp of cat.groups) {
         for (const item of grp.items) {
+          if (onlyOverridden && !item.overridden) continue;
           const hay = `${item.label} ${item.desc ?? ''} ${item.key} ${grp.label} ${cat.label}`.toLowerCase();
-          if (hay.includes(q)) {
+          if (q.length === 0 || matchesSearch(hay, q)) {
             entries.push({
               item,
               groupLabel: grp.label,
@@ -105,8 +144,13 @@ export function SettingsView({
   searchQuery,
   hostContext = null,
   overriddenCount = 0,
+  overriddenByCat = {},
+  onlyOverridden = false,
   onSearchChange,
   onFocusSearch,
+  onOpenOsk,
+  onToggleOnlyOverridden,
+  onFocusZone,
   onSelectCat,
   onFocusRow,
   onSetValue,
@@ -117,14 +161,19 @@ export function SettingsView({
 }: {
   schema: SettingsSchema;
   activeCat: string;
-  focusZone: 'cats' | 'search' | 'rows';
+  focusZone: SettingsFocusZone;
   focusedRowIdx: number;
   entries: FlatSettingEntry[];
   searchQuery: string;
   hostContext?: { id: string; name: string } | null;
   overriddenCount?: number;
+  overriddenByCat?: Record<string, number>;
+  onlyOverridden?: boolean;
   onSearchChange: (q: string) => void;
   onFocusSearch: () => void;
+  onOpenOsk: () => void;
+  onToggleOnlyOverridden?: () => void;
+  onFocusZone?: (zone: SettingsFocusZone) => void;
   onSelectCat: (catId: string) => void;
   onFocusRow: (idx: number) => void;
   onSetValue: (key: string, value: SettingPrimitive) => void;
@@ -136,6 +185,7 @@ export function SettingsView({
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const catRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const isSearching = searchQuery.trim().length > 0;
+  const isCrossCat = isSearching || onlyOverridden;
 
   useEffect(() => {
     catRefs.current[activeCat]?.scrollIntoView({
@@ -153,10 +203,10 @@ export function SettingsView({
     }
   }, [focusZone, focusedRowIdx, activeCat, searchQuery]);
 
-  // Group entries preserving order (when searching, group by category label)
+  // Group entries preserving order (when searching or filtering overrides, include category label)
   const groups: { name: string; items: { entry: FlatSettingEntry; index: number }[] }[] = [];
   entries.forEach((entry, index) => {
-    const gName = isSearching ? `${entry.catLabel} · ${entry.groupLabel}` : entry.groupLabel;
+    const gName = isCrossCat ? `${entry.catLabel} · ${entry.groupLabel}` : entry.groupLabel;
     let g = groups.find((x) => x.name === gName);
     if (!g) {
       g = { name: gName, items: [] };
@@ -173,7 +223,8 @@ export function SettingsView({
       <aside className="set-cats" aria-label="设置分类">
         {schema.categories.map((cat) => {
           const Icon = ICON_MAP[cat.icon] ?? SlidersHorizontal;
-          const active = !isSearching && cat.id === activeCategory?.id;
+          const active = !isCrossCat && cat.id === activeCategory?.id;
+          const catOverrideCount = hostContext ? overriddenByCat[cat.id] ?? 0 : 0;
           return (
             <button
               key={cat.id}
@@ -184,6 +235,7 @@ export function SettingsView({
               className={`cat ${active ? 'active' : ''}`}
               onClick={() => {
                 if (isSearching) onSearchChange('');
+                if (onlyOverridden) onToggleOnlyOverridden?.();
                 onSelectCat(cat.id);
               }}
             >
@@ -195,7 +247,12 @@ export function SettingsView({
                 />
               )}
               <Icon size={17} strokeWidth={1.9} />
-              <span>{cat.label}</span>
+              <span className="cat-label">{cat.label}</span>
+              {catOverrideCount > 0 && (
+                <span className="cat-ov-pill" aria-label={`已自定义 ${catOverrideCount} 项`}>
+                  {catOverrideCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -215,7 +272,7 @@ export function SettingsView({
               id="setting-search-input"
               type="text"
               className="set-search-input"
-              placeholder="搜索全部设置项…"
+              placeholder="搜索全部设置项（支持英文 / 拼音）…"
               value={searchQuery}
               onFocus={onFocusSearch}
               onChange={(e) => onSearchChange(e.target.value)}
@@ -233,23 +290,56 @@ export function SettingsView({
                 <X size={14} strokeWidth={2.2} />
               </button>
             )}
+            <button
+              type="button"
+              className="set-search-osk"
+              aria-label="打开虚拟键盘"
+              title="打开内置虚拟键盘"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFocusSearch();
+                onOpenOsk();
+              }}
+            >
+              <Keyboard size={15} strokeWidth={2} />
+            </button>
           </div>
-          {isSearching && (
+          {isSearching && !hostContext && (
             <span className="set-search-count">找到 {entries.length} 项</span>
           )}
-          {!isSearching && hostContext && (
+          {hostContext && (
             <div className="set-host-meta">
-              <span className="set-search-count">
-                {overriddenCount > 0 ? `已自定义 ${overriddenCount} 项` : '全部跟随全局'}
-              </span>
-              {overriddenCount > 0 && onClearHostSettings && (
-                <button
-                  type="button"
-                  className="btn-reset-host"
-                  onClick={onClearHostSettings}
-                >
-                  全部恢复全局
-                </button>
+              {overriddenCount > 0 || onlyOverridden ? (
+                <>
+                  <button
+                    type="button"
+                    className={`btn-filter-host ${onlyOverridden ? 'active' : ''} ${focusZone === 'filter' ? 'focused' : ''}`}
+                    onMouseEnter={() => onFocusZone?.('filter')}
+                    onClick={() => {
+                      onFocusZone?.('filter');
+                      onToggleOnlyOverridden?.();
+                    }}
+                  >
+                    仅看自定义 · {overriddenCount}
+                  </button>
+                  {overriddenCount > 0 && onClearHostSettings && (
+                    <button
+                      type="button"
+                      className={`btn-reset-host ${focusZone === 'resetAll' ? 'focused' : ''}`}
+                      onMouseEnter={() => onFocusZone?.('resetAll')}
+                      onClick={() => {
+                        onFocusZone?.('resetAll');
+                        onClearHostSettings();
+                      }}
+                    >
+                      全部恢复全局
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="set-search-count">
+                  {isSearching ? `找到 ${entries.length} 项` : '全部跟随全局'}
+                </span>
               )}
             </div>
           )}
@@ -257,7 +347,7 @@ export function SettingsView({
 
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.main
-            key={isSearching ? `search:${searchQuery}` : activeCategory?.id ?? 'empty'}
+            key={isCrossCat ? `cross:${onlyOverridden}:${searchQuery}` : activeCategory?.id ?? 'empty'}
             className="set-body"
             initial={{ opacity: 0, transform: 'translateY(6px)' }}
             animate={{
@@ -271,13 +361,20 @@ export function SettingsView({
               transition: { duration: 0.09, ease: EASE_OUT },
             }}
           >
-            {!isSearching && activeCategory && (
+            {!isCrossCat && activeCategory && (
               <h2 className="set-h">{activeCategory.label}</h2>
+            )}
+            {isCrossCat && onlyOverridden && !isSearching && (
+              <h2 className="set-h">已自定义配置（共 {entries.length} 项）</h2>
             )}
 
             {entries.length === 0 && (
               <div className="set-empty">
-                {isSearching ? `未找到匹配「${searchQuery}」的设置项` : '此分类暂无可配置项'}
+                {isSearching
+                  ? `未找到匹配「${searchQuery}」的设置项`
+                  : onlyOverridden
+                    ? '当前主机暂无自定义覆盖项'
+                    : '此分类暂无可配置项'}
               </div>
             )}
 
@@ -296,7 +393,7 @@ export function SettingsView({
                         ref={(el) => {
                           rowRefs.current[index] = el;
                         }}
-                        className={`srow ${isFocused ? 'focused' : ''} ${!enabled ? 'disabled' : ''}`}
+                        className={`srow ${isFocused ? 'focused' : ''} ${!enabled ? 'disabled' : ''} ${hostContext && item.overridden ? 'overridden' : ''}`}
                         onClick={() => {
                           onFocusRow(index);
                           if (!enabled) return;
@@ -328,7 +425,14 @@ export function SettingsView({
                               <span className="restart-badge">重启生效</span>
                             )}
                           </div>
-                          {item.desc && <span className="srow-desc">{item.desc}</span>}
+                          {hostContext && item.overridden && 'defaultValue' in item && item.defaultValue !== undefined ? (
+                            <span className="srow-desc srow-global-diff">
+                              全局：{formatSettingValue(item, item.defaultValue)}
+                              {item.desc ? ` · ${item.desc}` : ''}
+                            </span>
+                          ) : (
+                            item.desc && <span className="srow-desc">{item.desc}</span>
+                          )}
                         </div>
 
                         <div className="srow-r">

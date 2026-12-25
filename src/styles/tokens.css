@@ -51,6 +51,10 @@
   --sig-green: #34d399;
   --sig-amber: #f59e0b;
   --sig-red: #f43f5e;
+  --sig-blue: #60a5fa;
+  --sig-blue-bg: rgba(96, 165, 250, 0.13);
+  --sig-blue-line: rgba(96, 165, 250, 0.42);
+  --sig-blue-row: rgba(96, 165, 250, 0.065);
 
   --key-bg: rgba(245, 246, 248, 0.92);
   --key-ink: #0a0c10;
@@ -98,6 +102,10 @@
   --sig-green: #059669;
   --sig-amber: #d97706;
   --sig-red: #e11d48;
+  --sig-blue: #2563eb;
+  --sig-blue-bg: rgba(37, 99, 235, 0.10);
+  --sig-blue-line: rgba(37, 99, 235, 0.34);
+  --sig-blue-row: rgba(37, 99, 235, 0.055);
 
   --key-bg: #111318;
   --key-ink: #ffffff;

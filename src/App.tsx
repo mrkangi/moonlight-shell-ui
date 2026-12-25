@@ -13,6 +13,11 @@ import {
   type ContextMenuItem,
 } from './components/Overlays';
 import {
+  OSK_ROWS,
+  VirtualKeyboardModal,
+  type OskCursor,
+} from './components/VirtualKeyboard';
+import {
   addHostRpc,
   clearHostSettingsRpc,
   deleteHostRpc,
@@ -44,6 +49,7 @@ import { MOCK_SETTINGS_SCHEMA } from './lib/mockSettingsSchema';
 import { EASE_OUT, VIEW_TRANSITION } from './lib/motion';
 import {
   applySchemaPatch,
+  countOverriddenByCategory,
   countOverriddenSettings,
   flattenSchemaValues,
   mergeUiSettings,
@@ -64,7 +70,11 @@ import {
 import { useGamepad, type PadAction } from './lib/useGamepad';
 import { AppsView, type AppFocusZone } from './views/AppsView';
 import { HostsView, type HostFocusZone } from './views/HostsView';
-import { SettingsView, getVisibleSettingEntries } from './views/SettingsView';
+import {
+  SettingsView,
+  getVisibleSettingEntries,
+  type SettingsFocusZone,
+} from './views/SettingsView';
 
 function useClock(): string {
   const format = () => {
@@ -142,9 +152,12 @@ export default function App() {
   );
   const [hostSettingsSchema, setHostSettingsSchema] = useState<SettingsSchema | null>(null);
   const [settingsCat, setSettingsCat] = useState<string>(boot.cat ?? 'basic');
-  const [settingsZone, setSettingsZone] = useState<'cats' | 'search' | 'rows'>('cats');
+  const [settingsZone, setSettingsZone] = useState<SettingsFocusZone>('cats');
   const [settingsRowIdx, setSettingsRowIdx] = useState(0);
   const [settingsSearch, setSettingsSearch] = useState(boot.search);
+  const [onlyOverridden, setOnlyOverridden] = useState(false);
+  const [oskOpen, setOskOpen] = useState(boot.modal === 'osk');
+  const [oskCursor, setOskCursor] = useState<OskCursor>({ row: 2, col: 0 });
   const [pickerState, setPickerState] = useState<{
     item: SelectSettingItem;
     activeIndex: number;
@@ -436,6 +449,11 @@ export default function App() {
     [effectiveSchema, isHostSettings]
   );
 
+  const overriddenByCat = useMemo(
+    () => (isHostSettings ? countOverriddenByCategory(effectiveSchema) : {}),
+    [effectiveSchema, isHostSettings]
+  );
+
   const schemaValues = useMemo(
     () => flattenSchemaValues(effectiveSchema),
     [effectiveSchema]
@@ -443,9 +461,24 @@ export default function App() {
 
   const settingsEntries = useMemo(
     () =>
-      getVisibleSettingEntries(effectiveSchema, settingsCat, settingsSearch, schemaValues),
-    [effectiveSchema, schemaValues, settingsCat, settingsSearch]
+      getVisibleSettingEntries(
+        effectiveSchema,
+        settingsCat,
+        settingsSearch,
+        schemaValues,
+        isHostSettings && onlyOverridden
+      ),
+    [effectiveSchema, isHostSettings, onlyOverridden, schemaValues, settingsCat, settingsSearch]
   );
+
+  useEffect(() => {
+    if (overriddenCount === 0 && onlyOverridden) {
+      setOnlyOverridden(false);
+      if (settingsZone === 'filter' || settingsZone === 'resetAll') {
+        setSettingsZone('search');
+      }
+    }
+  }, [onlyOverridden, overriddenCount, settingsZone]);
 
   const handleSettingChange = useCallback(
     async (key: string, value: SettingPrimitive) => {
@@ -575,6 +608,8 @@ export default function App() {
             () => null
           );
           if (refreshed) setHostSettingsSchema(refreshed);
+          setOnlyOverridden(false);
+          setSettingsZone('cats');
           showToast(res.toast || '已恢复全部全局设置');
         } catch (err) {
           showToast(err instanceof Error ? err.message : String(err));
@@ -582,6 +617,35 @@ export default function App() {
       },
     });
   }, [prefs.moonlightPath, settingsHost, showToast]);
+
+  const handleOskKey = useCallback(
+    (key: string) => {
+      if (key === 'BKSP') {
+        setSettingsSearch((prev) => prev.slice(0, -1));
+      } else if (key === 'CLEAR') {
+        setSettingsSearch('');
+      } else if (key === 'SPACE') {
+        setSettingsSearch((prev) => `${prev} `);
+      } else if (key === 'DONE') {
+        setOskOpen(false);
+        if (settingsEntries.length > 0) {
+          setSettingsZone('rows');
+          setSettingsRowIdx(0);
+        } else {
+          setSettingsZone('search');
+        }
+      } else if (key.length > 1) {
+        // Quick search chip replaces query immediately
+        setSettingsSearch(key);
+        setOskOpen(false);
+        setSettingsZone('rows');
+        setSettingsRowIdx(0);
+      } else {
+        setSettingsSearch((prev) => `${prev}${key.toLowerCase()}`);
+      }
+    },
+    [settingsEntries.length]
+  );
 
   const runSettingAction = useCallback(
     async (actionId: string) => {
@@ -638,7 +702,7 @@ export default function App() {
 
   useEffect(() => {
     setSettingsRowIdx(0);
-  }, [settingsCat, settingsSearch]);
+  }, [settingsCat, settingsSearch, onlyOverridden]);
 
   // Keep host cursor in bounds when hosts change (mDNS discovery / deletion)
   useEffect(() => {
@@ -998,6 +1062,10 @@ export default function App() {
   );
 
   const goBack = useCallback(() => {
+    if (oskOpen) {
+      setOskOpen(false);
+      return;
+    }
     if (ctxMenu) {
       setCtxMenu(null);
       return;
@@ -1030,8 +1098,9 @@ export default function App() {
       setSegue(null);
       return;
     }
-    if (page === 'settings' && settingsSearch.trim().length > 0) {
-      setSettingsSearch('');
+    if (page === 'settings' && (settingsSearch.trim().length > 0 || onlyOverridden)) {
+      if (settingsSearch.trim().length > 0) setSettingsSearch('');
+      else setOnlyOverridden(false);
       setSettingsZone('cats');
       return;
     }
@@ -1044,6 +1113,7 @@ export default function App() {
       setDirection(-1);
       setSettingsHost(null);
       setHostSettingsSchema(null);
+      setOnlyOverridden(false);
       setPage('hosts');
       return;
     }
@@ -1057,7 +1127,7 @@ export default function App() {
     } else if (caps.kind === 'android') {
       void quitShell();
     }
-  }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, pickerState, renameTarget, segue, settingsSearch, settingsZone]);
+  }, [addOpen, confirmModal, ctxMenu, infoModal, onlyOverridden, oskOpen, page, pairState, pickerState, renameTarget, segue, settingsSearch, settingsZone]);
 
   const openSettings = useCallback(() => {
     if (page === 'settings' && !settingsHost) return;
@@ -1065,6 +1135,8 @@ export default function App() {
     setSettingsHost(null);
     setHostSettingsSchema(null);
     setSettingsSearch('');
+    setOnlyOverridden(false);
+    setOskOpen(false);
     setSettingsZone('cats');
     setSettingsRowIdx(0);
     setSettingsCat(settingsSchema.categories[0]?.id ?? 'basic');
@@ -1078,6 +1150,8 @@ export default function App() {
       setSettingsHost(host);
       setHostSettingsSchema(null);
       setSettingsSearch('');
+      setOnlyOverridden(false);
+      setOskOpen(false);
       setSettingsZone('cats');
       setSettingsRowIdx(0);
       setPage('settings');
@@ -1101,6 +1175,36 @@ export default function App() {
         return;
       }
       if (segue) {
+        return;
+      }
+      if (oskOpen) {
+        const curRowLen = OSK_ROWS[oskCursor.row]?.length ?? 1;
+        if (action === 'left') {
+          setOskCursor((c) => ({ row: c.row, col: (c.col - 1 + curRowLen) % curRowLen }));
+        } else if (action === 'right') {
+          setOskCursor((c) => ({ row: c.row, col: (c.col + 1) % curRowLen }));
+        } else if (action === 'up') {
+          setOskCursor((c) => {
+            const nextRow = (c.row - 1 + OSK_ROWS.length) % OSK_ROWS.length;
+            const maxCol = OSK_ROWS[nextRow].length - 1;
+            const ratio = curRowLen > 1 ? c.col / (curRowLen - 1) : 0;
+            return { row: nextRow, col: Math.round(ratio * maxCol) };
+          });
+        } else if (action === 'down') {
+          setOskCursor((c) => {
+            const nextRow = (c.row + 1) % OSK_ROWS.length;
+            const maxCol = OSK_ROWS[nextRow].length - 1;
+            const ratio = curRowLen > 1 ? c.col / (curRowLen - 1) : 0;
+            return { row: nextRow, col: Math.round(ratio * maxCol) };
+          });
+        } else if (action === 'actionX') {
+          handleOskKey('BKSP');
+        } else if (action === 'options' || action === 'menu') {
+          handleOskKey('DONE');
+        } else if (action === 'confirm') {
+          const k = OSK_ROWS[oskCursor.row]?.[oskCursor.col];
+          if (k) handleOskKey(k);
+        }
         return;
       }
       if (addOpen) {
@@ -1183,7 +1287,11 @@ export default function App() {
         if (action === 'confirm') setInfoModal(null);
         return;
       }
-      if (ctxMenu) {
+      if (oskOpen) {
+      setOskOpen(false);
+      return;
+    }
+    if (ctxMenu) {
         if (action === 'up') {
           setCtxMenu({
             ...ctxMenu,
@@ -1319,20 +1427,53 @@ export default function App() {
         }
         if (action === 'options' || action === 'menu') {
           setSettingsZone('search');
-          document.getElementById('setting-search-input')?.focus();
+          setOskOpen(true);
           return;
         }
 
+        const hasHostMetaButtons = Boolean(
+          activeSettingsHostId && (overriddenCount > 0 || onlyOverridden)
+        );
+
         if (settingsZone === 'search') {
-          if (action === 'down' || action === 'confirm') {
+          if (action === 'confirm') {
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            setOskOpen(true);
+          } else if (action === 'down') {
             if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
             if (settingsEntries.length > 0) {
               setSettingsZone('rows');
               setSettingsRowIdx(0);
             }
+          } else if (action === 'right' && hasHostMetaButtons) {
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            setSettingsZone('filter');
           } else if (action === 'left') {
             if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
             setSettingsZone('cats');
+          }
+          return;
+        }
+
+        if (settingsZone === 'filter') {
+          if (action === 'left') setSettingsZone('search');
+          else if (action === 'right' && overriddenCount > 0) setSettingsZone('resetAll');
+          else if (action === 'down' && settingsEntries.length > 0) {
+            setSettingsZone('rows');
+            setSettingsRowIdx(0);
+          } else if (action === 'confirm') {
+            setOnlyOverridden((v) => !v);
+          }
+          return;
+        }
+
+        if (settingsZone === 'resetAll') {
+          if (action === 'left') setSettingsZone('filter');
+          else if (action === 'down' && settingsEntries.length > 0) {
+            setSettingsZone('rows');
+            setSettingsRowIdx(0);
+          } else if (action === 'confirm') {
+            handleClearHostSettings();
           }
           return;
         }
@@ -1407,7 +1548,7 @@ export default function App() {
         }
       }
     },
-    [activeSettingsHostId, addFocusIdx, addOpen, appFocus, appIdx, apps.length, confirmFocusIdx, confirmModal, ctxMenu, effectiveSchema.categories, goBack, handleEnterHost, handleLaunchApp, handleOpenPicker, handleQuitApp, handleResetSetting, handleSettingChange, handleTriggerSettingAction, hostFocus, hostIdx, hosts, infoModal, openAppOptions, openHostOptions, openSettings, page, pairState, pickerState, renameFocusIdx, renameTarget, segue, selectedApp, settingsCat, settingsEntries, settingsRowIdx, settingsZone]
+    [activeSettingsHostId, addFocusIdx, addOpen, appFocus, appIdx, apps.length, confirmFocusIdx, confirmModal, ctxMenu, effectiveSchema.categories, goBack, handleClearHostSettings, handleEnterHost, handleLaunchApp, handleOpenPicker, handleOskKey, handleQuitApp, handleResetSetting, handleSettingChange, handleTriggerSettingAction, hostFocus, hostIdx, hosts, infoModal, onlyOverridden, openAppOptions, openHostOptions, openSettings, oskCursor, oskOpen, overriddenCount, page, pairState, pickerState, renameFocusIdx, renameTarget, segue, selectedApp, settingsCat, settingsEntries, settingsRowIdx, settingsZone]
   );
 
   navRef.current = handleNavAction;
@@ -1641,8 +1782,13 @@ export default function App() {
                         : null
                     }
                     overriddenCount={overriddenCount}
+                    overriddenByCat={overriddenByCat}
+                    onlyOverridden={isHostSettings && onlyOverridden}
                     onSearchChange={(q) => setSettingsSearch(q)}
                     onFocusSearch={() => setSettingsZone('search')}
+                    onOpenOsk={() => setOskOpen(true)}
+                    onToggleOnlyOverridden={() => setOnlyOverridden((v) => !v)}
+                    onFocusZone={(z) => setSettingsZone(z)}
                     onSelectCat={(cat) => {
                       setSettingsCat(cat);
                       setSettingsZone('cats');
@@ -1717,8 +1863,27 @@ export default function App() {
             )}
             {page === 'settings' && settingsZone === 'search' && (
               <>
-                <span className="h"><span className="k">{g.a}</span>进入结果</span>
+                <span className="h"><span className="k">{g.a}</span>虚拟键盘</span>
+                {activeSettingsHostId && (overriddenCount > 0 || onlyOverridden) && (
+                  <span className="h"><span className="kp">→</span>管理自定义</span>
+                )}
                 <span className="h"><span className="k">{g.b}</span>清空并返回</span>
+              </>
+            )}
+            {page === 'settings' && settingsZone === 'filter' && (
+              <>
+                <span className="h"><span className="k">{g.a}</span>{onlyOverridden ? '显示全部' : '仅看自定义'}</span>
+                {overriddenCount > 0 && (
+                  <span className="h"><span className="kp">→</span>全部恢复全局</span>
+                )}
+                <span className="h"><span className="k">{g.b}</span>返回分类</span>
+              </>
+            )}
+            {page === 'settings' && settingsZone === 'resetAll' && (
+              <>
+                <span className="h"><span className="k">{g.a}</span>全部恢复全局</span>
+                <span className="h"><span className="kp">←</span>返回筛选</span>
+                <span className="h"><span className="k">{g.b}</span>返回分类</span>
               </>
             )}
             {page === 'settings' && settingsZone === 'rows' && (
@@ -1816,6 +1981,17 @@ export default function App() {
             void handleSettingChange(key, val);
           }}
           onClose={() => setPickerState(null)}
+        />
+
+        <VirtualKeyboardModal
+          open={oskOpen}
+          value={settingsSearch}
+          matchCount={settingsEntries.length}
+          cursor={oskCursor}
+          glyphs={g}
+          onCursorChange={setOskCursor}
+          onPressKey={handleOskKey}
+          onClose={() => setOskOpen(false)}
         />
 
         <ContextMenuOverlay

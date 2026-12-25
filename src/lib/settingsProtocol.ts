@@ -174,6 +174,41 @@ export function formatSliderValue(item: SliderSettingItem, raw: number): string 
   return item.unit ? `${rounded} ${item.unit}` : rounded;
 }
 
+export function formatSettingValue(
+  item: SettingItem,
+  raw: SettingPrimitive | undefined
+): string {
+  if (raw === undefined) return '';
+  if (item.type === 'toggle') return raw ? '开' : '关';
+  if (item.type === 'select') {
+    const hit = item.options.find((o) => String(o.value) === String(raw));
+    return hit ? hit.label : String(raw);
+  }
+  if (item.type === 'slider') {
+    const n = Number(raw);
+    return Number.isNaN(n) ? String(raw) : formatSliderValue(item, n);
+  }
+  if (item.type === 'text') return String(raw) || '空';
+  return String(raw);
+}
+
+export function countOverriddenByCategory(
+  schema: SettingsSchema | null
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  if (!schema) return map;
+  for (const cat of schema.categories) {
+    let n = 0;
+    for (const grp of cat.groups) {
+      for (const item of grp.items) {
+        if (item.overridden) n += 1;
+      }
+    }
+    if (n > 0) map[cat.id] = n;
+  }
+  return map;
+}
+
 export function applySchemaPatch(
   schema: SettingsSchema,
   patch?: Record<string, SettingPrimitive>,
