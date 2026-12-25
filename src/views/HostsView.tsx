@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock, Monitor, Plus } from 'lucide-react';
 import type { HostRecord } from '../lib/types';
@@ -26,10 +26,18 @@ export function HostsView({
   onOpenAdd: () => void;
 }) {
   const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [railOffset, setRailOffset] = useState(0);
   const safeIdx = hosts.length > 0 ? Math.min(Math.max(0, selectedIndex), hosts.length - 1) : 0;
   const selectedHost = hosts.length > 0 ? hosts[safeIdx] : null;
 
-  const railOffset = Math.max(0, safeIdx - 3) * -172;
+  useEffect(() => {
+    const el = tileRefs.current[Math.max(0, safeIdx - 2)];
+    if (safeIdx <= 3 || !el) {
+      setRailOffset(0);
+      return;
+    }
+    setRailOffset(-el.offsetLeft);
+  }, [safeIdx, hosts.length]);
 
   const openMenuAt = (host: HostRecord, idx: number) => {
     const el = tileRefs.current[idx];

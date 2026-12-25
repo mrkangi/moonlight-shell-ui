@@ -35,6 +35,7 @@ button:focus-visible, input:focus-visible {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   display: flex;
@@ -89,7 +90,8 @@ button:focus-visible, input:focus-visible {
   position: relative;
   z-index: 20;
   height: var(--topbar-h);
-  padding: 0 var(--safe-x);
+  padding-left: max(var(--safe-x), env(safe-area-inset-left));
+  padding-right: max(var(--safe-x), env(safe-area-inset-right));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -210,7 +212,7 @@ button:focus-visible, input:focus-visible {
   z-index: 5;
   flex: 1;
   min-height: 0;
-  padding: 8px var(--safe-x);
+  padding: 8px max(var(--safe-x), env(safe-area-inset-right)) 8px max(var(--safe-x), env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
 }
@@ -1062,12 +1064,29 @@ button:focus-visible, input:focus-visible {
   backdrop-filter: blur(18px);
 }
 
+.apps-hero {
+  gap: 10px;
+}
+
+.apps-hero-copy {
+  min-height: 104px;
+}
+
+.apps-hero-title {
+  font-size: clamp(34px, 3.5vw, 46px);
+}
+
+.apps-hero-actions {
+  margin-top: 6px;
+}
+
 /* ---------- Bottom Hint Bar (40px) ---------- */
 .hintbar {
   position: relative;
   z-index: 20;
   height: var(--hintbar-h);
-  padding: 0 var(--safe-x);
+  padding-left: max(var(--safe-x), env(safe-area-inset-left));
+  padding-right: max(var(--safe-x), env(safe-area-inset-right));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1125,6 +1144,386 @@ button:focus-visible, input:focus-visible {
   .cat:hover { color: var(--ink); background: var(--surface); }
   .ctx-item:hover:not(.foc) { background: var(--surface-hover); }
   .srow:hover { background: rgba(255, 255, 255, 0.03); }
+}
+
+/* Compact landscape adaptation (Android phones ~800x360..915x412, small windows) */
+@media (max-height: 580px), (max-width: 960px) {
+  :root {
+    --topbar-h: 44px;
+    --hintbar-h: 30px;
+    --safe-x: clamp(20px, 3vw, 36px);
+  }
+
+  .watermark {
+    width: 148px;
+    height: 148px;
+    bottom: 44px;
+    right: 5vw;
+  }
+
+  .workspace {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .nav-link,
+  .app-crumb {
+    font-size: 14.5px;
+  }
+
+  .app-ver {
+    font-size: 11.5px;
+  }
+
+  .back-btn {
+    height: 30px;
+    padding: 0 12px 0 8px;
+    font-size: 12.5px;
+  }
+
+  .tb-right {
+    gap: 8px;
+    font-size: 12.5px;
+  }
+
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .btn {
+    height: 36px;
+    padding: 0 20px;
+    font-size: 13.5px;
+  }
+
+  .btn.sm {
+    height: 34px;
+    padding: 0 16px;
+    font-size: 12.5px;
+  }
+
+  /* Hosts */
+  .hosts-layout {
+    padding: 4px 0 8px;
+  }
+
+  .rail-viewport {
+    padding: 6px 4px;
+    margin: -6px -4px;
+  }
+
+  .host-rail {
+    gap: 16px;
+  }
+
+  .host-wrap {
+    gap: 8px;
+  }
+
+  .host-tile-shell {
+    width: clamp(86px, 27.5vh, 124px);
+    height: clamp(86px, 27.5vh, 124px);
+    border-radius: 20px;
+  }
+
+  .host-tile {
+    border-radius: 20px;
+  }
+
+  .host-tile svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .tile-dot {
+    top: 10px;
+    right: 10px;
+    width: 7px;
+    height: 7px;
+  }
+
+  .host-label {
+    font-size: 12px;
+    max-width: 124px;
+  }
+
+  .shared-ring {
+    inset: -4px;
+    border-radius: 24px;
+  }
+
+  .hero {
+    gap: 6px;
+    max-width: 560px;
+  }
+
+  .hero-copy {
+    min-height: 0;
+    gap: 4px;
+  }
+
+  .hero-eye {
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .hero-title {
+    font-size: clamp(24px, 6.8vh, 34px);
+    line-height: 1.08;
+  }
+
+  .hero-sub {
+    font-size: 12.5px;
+  }
+
+  .hero-actions {
+    gap: 10px;
+    margin-top: 2px;
+  }
+
+  /* Apps */
+  .apps-layout {
+    padding: 4px 0 6px;
+  }
+
+  .poster-rail {
+    min-height: 0;
+    gap: 14px;
+  }
+
+  .poster-slot {
+    height: clamp(118px, 37vh, 178px);
+    width: auto;
+    aspect-ratio: 3 / 4;
+  }
+
+  .poster {
+    border-radius: 14px;
+  }
+
+  .shared-ring.poster-ring {
+    border-radius: 18px;
+  }
+
+  .poster-live {
+    top: 8px;
+    right: 8px;
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+
+  .poster-title {
+    padding: 10px 12px;
+    font-size: 12.5px;
+  }
+
+  .apps-hero {
+    gap: 5px;
+  }
+
+  .apps-hero-copy {
+    min-height: 0;
+  }
+
+  .apps-hero-title {
+    font-size: clamp(22px, 6.2vh, 32px);
+  }
+
+  .apps-hero-actions {
+    margin-top: 2px;
+  }
+
+  /* Settings */
+  .set-layout {
+    grid-template-columns: clamp(146px, 21vw, 220px) 1fr;
+    padding-top: 2px;
+  }
+
+  .set-cats {
+    padding-right: 12px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    gap: 2px;
+  }
+
+  .set-cats::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cat {
+    height: 36px;
+    padding: 0 10px;
+    gap: 8px;
+    font-size: 12.5px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  .shared-ring.cat-ring {
+    border-radius: 12px;
+  }
+
+  .set-body-wrap {
+    padding: 0 4px 12px 20px;
+  }
+
+  .set-body {
+    gap: 12px;
+  }
+
+  .set-h {
+    font-size: 19px;
+  }
+
+  .grp-label {
+    font-size: 11px;
+    padding-left: 12px;
+    margin-bottom: 5px;
+  }
+
+  .grp {
+    border-radius: 14px;
+  }
+
+  .srow {
+    min-height: 44px;
+    padding: 7px 14px;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .srow + .srow::before {
+    left: 14px;
+    right: 14px;
+  }
+
+  .srow-desc {
+    font-size: 11px;
+  }
+
+  .srow-r {
+    font-size: 12px;
+    gap: 8px;
+  }
+
+  .seg-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  .mini-slider {
+    width: 156px;
+    height: 26px;
+  }
+
+  .path-input {
+    width: 180px;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  /* Modals & Context Menu */
+  .scrim {
+    padding: 12px;
+  }
+
+  .sheet-card {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 18px 22px 16px;
+    border-radius: 20px;
+    gap: 10px;
+  }
+
+  .sheet-title {
+    font-size: 19px;
+  }
+
+  .sheet-sub {
+    font-size: 12.5px;
+  }
+
+  .field-label {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+
+  .text-input {
+    height: 38px;
+    font-size: 13.5px;
+    border-radius: 11px;
+  }
+
+  .pin-digits {
+    gap: 10px;
+    margin: 6px 0 4px;
+  }
+
+  .digit {
+    width: 52px;
+    height: 60px;
+    font-size: 32px;
+    border-radius: 13px;
+  }
+
+  .ctx-menu {
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    width: 220px;
+    padding: 8px;
+    border-radius: 16px;
+  }
+
+  .ctx-item {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .ctx-sep {
+    margin: 4px 8px;
+  }
+
+  .segue-title {
+    font-size: 19px;
+  }
+
+  .segue-hint {
+    bottom: 24px;
+    font-size: 11.5px;
+  }
+
+  .toast {
+    bottom: 38px;
+    padding: 7px 14px;
+    font-size: 12px;
+  }
+
+  .hintbar {
+    font-size: 11px;
+  }
+
+  .hrow {
+    gap: 12px;
+  }
+
+  .h {
+    gap: 5px;
+  }
+
+  .k {
+    width: 17px;
+    height: 17px;
+    font-size: 9.5px;
+  }
+
+  .kp {
+    height: 17px;
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
 }
 
 /* Reduced motion: preserve gentle opacity transitions, strip movement */

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { AppRecord, StreamPrefs } from '../lib/types';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
@@ -29,9 +29,18 @@ export function AppsView({
   onOpenOptions: (app: AppRecord, anchor: { x: number; y: number }) => void;
 }) {
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [railOffset, setRailOffset] = useState(0);
   const safeIdx = apps.length > 0 ? Math.min(Math.max(0, selectedIndex), apps.length - 1) : 0;
   const selectedApp = apps[safeIdx] ?? null;
-  const railOffset = Math.max(0, safeIdx - 3) * -218;
+
+  useEffect(() => {
+    const el = slotRefs.current[Math.max(0, safeIdx - 2)];
+    if (safeIdx <= 3 || !el) {
+      setRailOffset(0);
+      return;
+    }
+    setRailOffset(-el.offsetLeft);
+  }, [safeIdx, apps.length]);
 
   const openMenuAt = (app: AppRecord, idx: number) => {
     const el = slotRefs.current[idx];
@@ -134,8 +143,8 @@ export function AppsView({
       </div>
 
       {selectedApp && (
-        <div className="hero" style={{ gap: 10 }}>
-          <div className="hero-copy" style={{ minHeight: 104 }}>
+        <div className="hero apps-hero">
+          <div className="hero-copy apps-hero-copy">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={selectedApp.id}
@@ -152,13 +161,13 @@ export function AppsView({
                   filter: 'blur(2px)',
                   transition: { duration: 0.13, ease: EASE_OUT },
                 }}
-                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
               >
                 <div className="hero-eye">
                   <span className={`dot ${selectedApp.running ? 'green' : 'muted'}`} />
                   {selectedApp.running ? '正在主机运行' : '就绪'}
                 </div>
-                <h1 className="hero-title" style={{ fontSize: 'clamp(34px, 3.5vw, 46px)' }}>
+                <h1 className="hero-title apps-hero-title">
                   {selectedApp.name}
                 </h1>
                 <p className="hero-sub">
@@ -169,7 +178,7 @@ export function AppsView({
             </AnimatePresence>
           </div>
 
-          <div className="hero-actions" style={{ marginTop: 6 }}>
+          <div className="hero-actions apps-hero-actions">
             <button
               type="button"
               className={`btn solid ${focusZone === 'cta' ? 'focused' : ''}`}
