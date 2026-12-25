@@ -36,6 +36,8 @@ interface SettingBase {
   key: string;
   label: string;
   desc?: string;
+  scope?: 'global' | 'host';
+  overridden?: boolean;
   dependsOn?: SettingDependsOn;
   restartRequired?: boolean;
 }
@@ -116,6 +118,7 @@ export interface SettingsSchema {
 
 export interface SetSettingResult {
   ok: boolean;
+  overridden?: boolean;
   restartRequired?: boolean;
   patch?: Record<string, SettingPrimitive>;
   schemaUpdates?: Record<string, Partial<SettingItem>>;
@@ -198,11 +201,73 @@ export function applySchemaPatch(
   };
 }
 
+export function countOverriddenSettings(schema: SettingsSchema | null): number {
+  if (!schema) return 0;
+  let count = 0;
+  for (const cat of schema.categories) {
+    for (const grp of cat.groups) {
+      for (const item of grp.items) {
+        if (item.overridden) count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+export function setItemOverridden(
+  schema: SettingsSchema,
+  key: string,
+  overridden: boolean,
+  value?: SettingPrimitive
+): SettingsSchema {
+  return {
+    ...schema,
+    categories: schema.categories.map((cat) => ({
+      ...cat,
+      groups: cat.groups.map((grp) => ({
+        ...grp,
+        items: grp.items.map((item) => {
+          if (item.key !== key) return item;
+          const next: SettingItem = { ...item, overridden };
+          if (value !== undefined && 'value' in next) {
+            return { ...next, value } as SettingItem;
+          }
+          return next;
+        }),
+      })),
+    })),
+  };
+}
+
+export function filterSchemaForHost(schema: SettingsSchema): SettingsSchema {
+  const categories = schema.categories
+    .map((cat) => {
+      const groups = cat.groups
+        .map((grp) => ({
+          ...grp,
+          items: grp.items.filter(
+            (item) =>
+              item.scope !== 'global' &&
+              item.type !== 'status' &&
+              item.type !== 'action'
+          ),
+        }))
+        .filter((grp) => grp.items.length > 0);
+      return { ...cat, groups };
+    })
+    .filter((cat) => cat.groups.length > 0);
+  return { ...schema, categories };
+}
+
 export function mergeUiSettings(
   base: SettingsSchema,
   prefs: StreamPrefs,
-  gamepadName: string | null
+  gamepadName: string | null,
+  isHostScope = false
 ): SettingsSchema {
+  if (isHostScope) {
+    return filterSchemaForHost(base);
+  }
   const uiItems: SettingItem[] = [
     {
       key: 'ui.theme',

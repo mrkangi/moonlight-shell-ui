@@ -195,16 +195,30 @@ export const androidAdapter: PlatformAdapter = {
     await callNative('setPrefs', { ...prefs });
   },
 
-  getSettingsSchema() {
-    return callNative<SettingsSchema>('getSettingsSchema');
+  getSettingsSchema(_customPath, hostId) {
+    return callNative<SettingsSchema>('getSettingsSchema', hostId ? { hostId } : {});
   },
 
-  setSetting(key: string, value: SettingPrimitive) {
-    return callNative<SetSettingResult>('setSetting', { key, value });
+  setSetting(key: string, value: SettingPrimitive, _customPath: string, hostId?: string) {
+    return callNative<SetSettingResult>(
+      'setSetting',
+      hostId ? { key, value, hostId } : { key, value }
+    );
   },
 
-  invokeSettingAction(actionId: string) {
-    return callNative<SetSettingResult>('invokeSettingAction', { actionId });
+  resetSetting(key: string, _customPath: string, hostId: string) {
+    return callNative<SetSettingResult>('resetSetting', { key, hostId });
+  },
+
+  clearHostSettings(hostId: string) {
+    return callNative<SetSettingResult>('clearHostSettings', { hostId });
+  },
+
+  invokeSettingAction(actionId: string, _customPath: string, hostId?: string) {
+    return callNative<SetSettingResult>(
+      'invokeSettingAction',
+      hostId ? { actionId, hostId } : { actionId }
+    );
   },
 
   async startStream(host, app, prefs) {

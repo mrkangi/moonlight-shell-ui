@@ -141,6 +141,7 @@ export const MOCK_SETTINGS_SCHEMA: SettingsSchema = {
               type: 'toggle',
               label: '自动发现局域网主机',
               value: true,
+              scope: 'global',
               restartRequired: true,
             },
             { key: 'host.gameOptimizations', type: 'toggle', label: '游戏画面优化', value: true },
@@ -164,6 +165,7 @@ export const MOCK_SETTINGS_SCHEMA: SettingsSchema = {
               type: 'select',
               label: '启动器显示模式',
               value: 'fullscreen',
+              scope: 'global',
               presentation: 'segment',
               options: [
                 { value: 'fullscreen', label: '全屏' },
@@ -176,6 +178,7 @@ export const MOCK_SETTINGS_SCHEMA: SettingsSchema = {
               type: 'select',
               label: '内核语言',
               value: 'zh-CN',
+              scope: 'global',
               presentation: 'sheet',
               options: [
                 { value: 'auto', label: '跟随系统' },

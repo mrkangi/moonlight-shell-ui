@@ -110,23 +110,43 @@ export function syncPrefsRpc(prefs: StreamPrefs, moonlightPath: string): Promise
   return getPlatformAdapter().syncPrefs(prefs, moonlightPath);
 }
 
-export function getSettingsSchemaRpc(moonlightPath: string): Promise<SettingsSchema> {
-  return getPlatformAdapter().getSettingsSchema(moonlightPath);
+export function getSettingsSchemaRpc(
+  moonlightPath: string,
+  hostId?: string
+): Promise<SettingsSchema> {
+  return getPlatformAdapter().getSettingsSchema(moonlightPath, hostId);
 }
 
 export function setSettingRpc(
   key: string,
   value: SettingPrimitive,
+  moonlightPath: string,
+  hostId?: string
+): Promise<SetSettingResult> {
+  return getPlatformAdapter().setSetting(key, value, moonlightPath, hostId);
+}
+
+export function resetSettingRpc(
+  key: string,
+  moonlightPath: string,
+  hostId: string
+): Promise<SetSettingResult> {
+  return getPlatformAdapter().resetSetting(key, moonlightPath, hostId);
+}
+
+export function clearHostSettingsRpc(
+  hostId: string,
   moonlightPath: string
 ): Promise<SetSettingResult> {
-  return getPlatformAdapter().setSetting(key, value, moonlightPath);
+  return getPlatformAdapter().clearHostSettings(hostId, moonlightPath);
 }
 
 export function invokeSettingActionRpc(
   actionId: string,
-  moonlightPath: string
+  moonlightPath: string,
+  hostId?: string
 ): Promise<SetSettingResult> {
-  return getPlatformAdapter().invokeSettingAction(actionId, moonlightPath);
+  return getPlatformAdapter().invokeSettingAction(actionId, moonlightPath, hostId);
 }
 
 export function startStream(

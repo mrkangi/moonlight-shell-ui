@@ -696,6 +696,48 @@ button:focus-visible, input:focus-visible {
   background: rgba(245, 158, 11, 0.10);
 }
 
+.override-badge {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  font-size: 10.5px;
+  font-weight: 580;
+  color: var(--ink);
+  border: 1px solid var(--ring);
+  background: var(--glass-hi);
+  cursor: pointer;
+  transition: opacity 0.14s var(--ease-out), background 0.14s var(--ease-out);
+}
+
+.override-badge:hover {
+  background: var(--surface-3);
+}
+
+.set-host-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-reset-host {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(244, 63, 94, 0.32);
+  background: rgba(244, 63, 94, 0.10);
+  color: #fb7185;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.btn-reset-host:hover {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(244, 63, 94, 0.5);
+}
+
 .set-search-row {
   display: flex;
   align-items: center;

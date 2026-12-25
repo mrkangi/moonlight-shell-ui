@@ -14,6 +14,7 @@ import {
 } from './components/Overlays';
 import {
   addHostRpc,
+  clearHostSettingsRpc,
   deleteHostRpc,
   findMoonlightBinary,
   generatePin,
@@ -28,6 +29,7 @@ import {
   quitRunningApp,
   quitShell,
   renameHostRpc,
+  resetSettingRpc,
   saveShellState,
   setAppDirectLaunchRpc,
   setAppHiddenRpc,
@@ -42,8 +44,10 @@ import { MOCK_SETTINGS_SCHEMA } from './lib/mockSettingsSchema';
 import { EASE_OUT, VIEW_TRANSITION } from './lib/motion';
 import {
   applySchemaPatch,
+  countOverriddenSettings,
   flattenSchemaValues,
   mergeUiSettings,
+  setItemOverridden,
   shouldUseSegment,
   type SelectSettingItem,
   type SettingItem,
@@ -83,14 +87,18 @@ function readBootQuery() {
   const catParam = qs.get('cat');
   const modalParam = qs.get('modal');
   const searchParam = qs.get('search');
+  const hostParam = qs.get('host');
   return {
-    hasPreviewOverride: Boolean(themeParam || glyphParam || pageParam || modalParam || searchParam),
+    hasPreviewOverride: Boolean(
+      themeParam || glyphParam || pageParam || modalParam || searchParam || hostParam
+    ),
     page: (pageParam === 'apps' || pageParam === 'settings' ? pageParam : 'hosts') as PageId,
     theme: (themeParam === 'light' || themeParam === 'dark' ? themeParam : null) as 'dark' | 'light' | null,
     glyph: (glyphParam === 'ps' || glyphParam === 'xbox' ? glyphParam : null) as 'xbox' | 'ps' | null,
     cat: catParam,
     modal: modalParam,
     search: searchParam ?? '',
+    host: hostParam,
   };
 }
 
@@ -127,6 +135,12 @@ export default function App() {
   const [appFocus, setAppFocus] = useState<AppFocusZone>('rail');
 
   const [settingsSchema, setSettingsSchema] = useState<SettingsSchema>(() => MOCK_SETTINGS_SCHEMA);
+  const [settingsHost, setSettingsHost] = useState<HostRecord | null>(() =>
+    boot.page === 'settings' && boot.host
+      ? DEMO_HOSTS.find((h) => h.id === boot.host) ?? null
+      : null
+  );
+  const [hostSettingsSchema, setHostSettingsSchema] = useState<SettingsSchema | null>(null);
   const [settingsCat, setSettingsCat] = useState<string>(boot.cat ?? 'basic');
   const [settingsZone, setSettingsZone] = useState<'cats' | 'search' | 'rows'>('cats');
   const [settingsRowIdx, setSettingsRowIdx] = useState(0);
@@ -200,6 +214,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
+  const settingsHostIdRef = useRef<string | null>(null);
+  settingsHostIdRef.current = settingsHost ? (settingsHost.uuid ?? settingsHost.id) : null;
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -228,6 +245,12 @@ export default function App() {
         const target = loaded.hosts.find((h) => h.online && h.paired) ?? loaded.hosts[0];
         setActiveHostId(target.id);
         setApps(DEMO_APPS[target.id] ?? DEMO_APPS['host-main']);
+      }
+      if (boot.page === 'settings' && boot.host && !isNativeShell()) {
+        const target = loaded.hosts.find((h) => h.id === boot.host) ?? DEMO_HOSTS[0];
+        setSettingsHost(target);
+        const hs = await getSettingsSchemaRpc(mergedPrefs.moonlightPath, target.id).catch(() => null);
+        if (alive && hs) setHostSettingsSchema(hs);
       }
 
       if (isNativeShell()) {
@@ -364,8 +387,17 @@ export default function App() {
       }
       if (ev === 'settingsChanged') {
         const patch = d.patch as Record<string, SettingPrimitive> | undefined;
+        const evHostId = typeof d.hostId === 'string' && d.hostId ? d.hostId : null;
         if (patch && typeof patch === 'object') {
-          setSettingsSchema((prev) => applySchemaPatch(prev, patch));
+          if (evHostId) {
+            setHostSettingsSchema((prev) =>
+              prev && settingsHostIdRef.current === evHostId
+                ? applySchemaPatch(prev, patch)
+                : prev
+            );
+          } else {
+            setSettingsSchema((prev) => applySchemaPatch(prev, patch));
+          }
         }
         return;
       }
@@ -388,9 +420,20 @@ export default function App() {
     void saveShellState({ hosts, prefs });
   }, [boot.hasPreviewOverride, hosts, prefs, ready]);
 
+  const isHostSettings = Boolean(settingsHost);
+  const activeSettingsHostId = settingsHost ? (settingsHost.uuid ?? settingsHost.id) : undefined;
+  const rawSettingsSchema = isHostSettings
+    ? (hostSettingsSchema ?? settingsSchema)
+    : settingsSchema;
+
   const effectiveSchema = useMemo(
-    () => mergeUiSettings(settingsSchema, prefs, connectedName),
-    [connectedName, prefs, settingsSchema]
+    () => mergeUiSettings(rawSettingsSchema, prefs, connectedName, isHostSettings),
+    [connectedName, isHostSettings, prefs, rawSettingsSchema]
+  );
+
+  const overriddenCount = useMemo(
+    () => (isHostSettings ? countOverriddenSettings(effectiveSchema) : 0),
+    [effectiveSchema, isHostSettings]
   );
 
   const schemaValues = useMemo(
@@ -406,12 +449,36 @@ export default function App() {
 
   const handleSettingChange = useCallback(
     async (key: string, value: SettingPrimitive) => {
-      if (key === 'ui.theme') {
+      if (!activeSettingsHostId && key === 'ui.theme') {
         setPrefs((prev) => ({ ...prev, theme: value === 'light' ? 'light' : 'dark' }));
         return;
       }
-      if (key === 'ui.glyph') {
+      if (!activeSettingsHostId && key === 'ui.glyph') {
         setPrefs((prev) => ({ ...prev, glyph: value === 'ps' ? 'ps' : 'xbox' }));
+        return;
+      }
+
+      if (activeSettingsHostId) {
+        setHostSettingsSchema((prev) =>
+          prev ? applySchemaPatch(prev, { [key]: value }) : prev
+        );
+        try {
+          const res = await setSettingRpc(key, value, prefs.moonlightPath, activeSettingsHostId);
+          if (!res.ok) {
+            showToast(res.error || '主机设置保存失败');
+            return;
+          }
+          setHostSettingsSchema((prev) => {
+            if (!prev) return prev;
+            const patched = applySchemaPatch(prev, res.patch, res.schemaUpdates);
+            return typeof res.overridden === 'boolean'
+              ? setItemOverridden(patched, key, res.overridden)
+              : patched;
+          });
+          if (res.toast) showToast(res.toast);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : String(err));
+        }
         return;
       }
 
@@ -468,8 +535,53 @@ export default function App() {
         showToast(err instanceof Error ? err.message : String(err));
       }
     },
-    [prefs.moonlightPath, showToast]
+    [activeSettingsHostId, prefs.moonlightPath, showToast]
   );
+
+  const handleResetSetting = useCallback(
+    async (key: string) => {
+      if (!activeSettingsHostId) return;
+      try {
+        const res = await resetSettingRpc(key, prefs.moonlightPath, activeSettingsHostId);
+        if (!res.ok) {
+          showToast(res.error || '恢复全局设置失败');
+          return;
+        }
+        setHostSettingsSchema((prev) => {
+          if (!prev) return prev;
+          const patched = applySchemaPatch(prev, res.patch, res.schemaUpdates);
+          return setItemOverridden(patched, key, false);
+        });
+        showToast(res.toast || '已恢复全局默认');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [activeSettingsHostId, prefs.moonlightPath, showToast]
+  );
+
+  const handleClearHostSettings = useCallback(() => {
+    if (!settingsHost) return;
+    const targetId = settingsHost.uuid ?? settingsHost.id;
+    setConfirmModal({
+      title: `恢复「${settingsHost.name}」全部全局设置？`,
+      message: '将移除此主机的全部自定义覆盖项，恢复跟随全局配置。',
+      confirmLabel: '全部恢复全局',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        try {
+          const res = await clearHostSettingsRpc(targetId, prefs.moonlightPath);
+          const refreshed = await getSettingsSchemaRpc(prefs.moonlightPath, targetId).catch(
+            () => null
+          );
+          if (refreshed) setHostSettingsSchema(refreshed);
+          showToast(res.toast || '已恢复全部全局设置');
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : String(err));
+        }
+      },
+    });
+  }, [prefs.moonlightPath, settingsHost, showToast]);
 
   const runSettingAction = useCallback(
     async (actionId: string) => {
@@ -646,6 +758,11 @@ export default function App() {
             ],
           });
         },
+      });
+      items.push({
+        id: 'hostSettings',
+        label: '主机设置',
+        onSelect: () => void openHostSettings(host),
       });
       if (caps.supportsRename) {
         items.push({
@@ -925,6 +1042,8 @@ export default function App() {
     }
     if (page !== 'hosts') {
       setDirection(-1);
+      setSettingsHost(null);
+      setHostSettingsSchema(null);
       setPage('hosts');
       return;
     }
@@ -941,12 +1060,39 @@ export default function App() {
   }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, pickerState, renameTarget, segue, settingsSearch, settingsZone]);
 
   const openSettings = useCallback(() => {
-    if (page === 'settings') return;
+    if (page === 'settings' && !settingsHost) return;
     setDirection(1);
+    setSettingsHost(null);
+    setHostSettingsSchema(null);
+    setSettingsSearch('');
     setSettingsZone('cats');
     setSettingsRowIdx(0);
+    setSettingsCat(settingsSchema.categories[0]?.id ?? 'basic');
     setPage('settings');
-  }, [page]);
+  }, [page, settingsHost, settingsSchema.categories]);
+
+  const openHostSettings = useCallback(
+    async (host: HostRecord) => {
+      const targetId = host.uuid ?? host.id;
+      setDirection(1);
+      setSettingsHost(host);
+      setHostSettingsSchema(null);
+      setSettingsSearch('');
+      setSettingsZone('cats');
+      setSettingsRowIdx(0);
+      setPage('settings');
+      try {
+        const schema = await getSettingsSchemaRpc(prefs.moonlightPath, targetId);
+        if (schema && schema.categories?.length) {
+          setHostSettingsSchema(schema);
+          setSettingsCat(schema.categories[0].id);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [prefs.moonlightPath, showToast]
+  );
 
   const handleNavAction = useCallback(
     (action: PadAction) => {
@@ -1239,6 +1385,8 @@ export default function App() {
           } else if (enabled && item.type === 'slider') {
             void handleSettingChange(item.key, Math.min(item.max, item.value + item.step));
           }
+        } else if (action === 'actionX' && activeSettingsHostId && item.overridden) {
+          void handleResetSetting(item.key);
         } else if (action === 'confirm' && enabled) {
           if (item.type === 'toggle') {
             void handleSettingChange(item.key, !item.value);
@@ -1259,42 +1407,7 @@ export default function App() {
         }
       }
     },
-    [
-      addFocusIdx,
-      addOpen,
-      appFocus,
-      appIdx,
-      apps.length,
-      confirmFocusIdx,
-      confirmModal,
-      ctxMenu,
-      effectiveSchema.categories,
-      goBack,
-      handleEnterHost,
-      handleLaunchApp,
-      handleOpenPicker,
-      handleQuitApp,
-      handleSettingChange,
-      handleTriggerSettingAction,
-      hostFocus,
-      hostIdx,
-      hosts,
-      infoModal,
-      openAppOptions,
-      openHostOptions,
-      openSettings,
-      page,
-      pairState,
-      pickerState,
-      renameFocusIdx,
-      renameTarget,
-      segue,
-      selectedApp,
-      settingsCat,
-      settingsEntries,
-      settingsRowIdx,
-      settingsZone,
-    ]
+    [activeSettingsHostId, addFocusIdx, addOpen, appFocus, appIdx, apps.length, confirmFocusIdx, confirmModal, ctxMenu, effectiveSchema.categories, goBack, handleEnterHost, handleLaunchApp, handleOpenPicker, handleQuitApp, handleResetSetting, handleSettingChange, handleTriggerSettingAction, hostFocus, hostIdx, hosts, infoModal, openAppOptions, openHostOptions, openSettings, page, pairState, pickerState, renameFocusIdx, renameTarget, segue, selectedApp, settingsCat, settingsEntries, settingsRowIdx, settingsZone]
   );
 
   navRef.current = handleNavAction;
@@ -1406,7 +1519,11 @@ export default function App() {
                   <span>返回</span>
                 </button>
                 <span className="app-crumb">
-                  {page === 'apps' ? activeHost?.name ?? '应用' : '设置'}
+                  {page === 'apps'
+                    ? activeHost?.name ?? '应用'
+                    : settingsHost
+                      ? `${settingsHost.name} · 自定义配置`
+                      : '设置'}
                 </span>
               </>
             )}
@@ -1518,6 +1635,12 @@ export default function App() {
                     focusedRowIdx={settingsRowIdx}
                     entries={settingsEntries}
                     searchQuery={settingsSearch}
+                    hostContext={
+                      settingsHost
+                        ? { id: settingsHost.uuid ?? settingsHost.id, name: settingsHost.name }
+                        : null
+                    }
+                    overriddenCount={overriddenCount}
                     onSearchChange={(q) => setSettingsSearch(q)}
                     onFocusSearch={() => setSettingsZone('search')}
                     onSelectCat={(cat) => {
@@ -1529,6 +1652,8 @@ export default function App() {
                       setSettingsRowIdx(idx);
                     }}
                     onSetValue={(k, v) => void handleSettingChange(k, v)}
+                    onResetSetting={(k) => void handleResetSetting(k)}
+                    onClearHostSettings={handleClearHostSettings}
                     onOpenPicker={handleOpenPicker}
                     onTriggerAction={handleTriggerSettingAction}
                   />
@@ -1600,6 +1725,9 @@ export default function App() {
               <>
                 <span className="h"><span className="k">{g.a}</span>切换 / 选择</span>
                 <span className="h"><span className="kp">← / →</span>调整</span>
+                {settingsHost && settingsEntries[settingsRowIdx]?.item.overridden && (
+                  <span className="h"><span className="k">{g.x}</span>恢复全局</span>
+                )}
                 <span className="h"><span className="k">{g.y}</span>搜索</span>
                 <span className="h"><span className="k">{g.b}</span>返回分类</span>
               </>

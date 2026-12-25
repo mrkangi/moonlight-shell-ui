@@ -88,6 +88,8 @@
         "desc": { "type": "string" },
         "value": {},
         "defaultValue": {},
+        "scope": { "enum": ["global", "host"] },
+        "overridden": { "type": "boolean" },
         "dependsOn": { "$ref": "#/$defs/dependsOn" },
         "restartRequired": { "type": "boolean" },
         "options": {

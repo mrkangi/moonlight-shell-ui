@@ -136,23 +136,43 @@ export const tauriAdapter: PlatformAdapter = {
     await rpcCall('setPrefs', { ...prefs }, customPath);
   },
 
-  getSettingsSchema(customPath) {
-    return rpcCall<SettingsSchema>('getSettingsSchema', {}, customPath);
+  getSettingsSchema(customPath, hostId) {
+    return rpcCall<SettingsSchema>(
+      'getSettingsSchema',
+      hostId ? { hostId } : {},
+      customPath
+    );
   },
 
-  async setSetting(key: string, value: SettingPrimitive, customPath: string) {
-    if (key === 'shell.displayMode') {
+  async setSetting(key: string, value: SettingPrimitive, customPath: string, hostId?: string) {
+    if (!hostId && key === 'shell.displayMode') {
       await invoke('set_display_mode', { mode: String(value) });
       return { ok: true };
     }
-    if (key === 'shell.moonlightPath') {
+    if (!hostId && key === 'shell.moonlightPath') {
       return { ok: true, restartRequired: true };
     }
-    return rpcCall<SetSettingResult>('setSetting', { key, value }, customPath);
+    return rpcCall<SetSettingResult>(
+      'setSetting',
+      hostId ? { key, value, hostId } : { key, value },
+      customPath
+    );
   },
 
-  invokeSettingAction(actionId: string, customPath: string) {
-    return rpcCall<SetSettingResult>('invokeSettingAction', { actionId }, customPath);
+  resetSetting(key: string, customPath: string, hostId: string) {
+    return rpcCall<SetSettingResult>('resetSetting', { key, hostId }, customPath);
+  },
+
+  clearHostSettings(hostId: string, customPath: string) {
+    return rpcCall<SetSettingResult>('clearHostSettings', { hostId }, customPath);
+  },
+
+  invokeSettingAction(actionId: string, customPath: string, hostId?: string) {
+    return rpcCall<SetSettingResult>(
+      'invokeSettingAction',
+      hostId ? { actionId, hostId } : { actionId },
+      customPath
+    );
   },
 
   async startStream(host, app, prefs) {

@@ -1,10 +1,75 @@
 import { DEFAULT_PREFS, DEMO_APPS, DEMO_HOSTS } from '../mockData';
 import { MOCK_SETTINGS_SCHEMA } from '../mockSettingsSchema';
 import type { PlatformAdapter } from '../platform';
-import type { SetSettingResult, SettingPrimitive } from '../settingsProtocol';
+import {
+  filterSchemaForHost,
+  flattenSchemaValues,
+  type SetSettingResult,
+  type SettingPrimitive,
+  type SettingsSchema,
+} from '../settingsProtocol';
 import type { ShellState } from '../types';
 
 const STORAGE_KEY = 'moonlight-shell-state-v1';
+const HOST_OVERRIDES_KEY = 'moonlight-shell-host-overrides-v1';
+
+type OverrideMap = Record<string, Record<string, SettingPrimitive>>;
+
+function loadMockOverrides(): OverrideMap {
+  try {
+    const raw = localStorage.getItem(HOST_OVERRIDES_KEY);
+    if (raw) return JSON.parse(raw) as OverrideMap;
+  } catch {
+    // ignore corrupt mock cache
+  }
+  return {};
+}
+
+function saveMockOverrides(map: OverrideMap) {
+  try {
+    localStorage.setItem(HOST_OVERRIDES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const mockGlobalValues: Record<string, SettingPrimitive> = flattenSchemaValues(MOCK_SETTINGS_SCHEMA);
+
+function buildMockSchema(hostId?: string): SettingsSchema {
+  const clone: SettingsSchema = JSON.parse(JSON.stringify(MOCK_SETTINGS_SCHEMA));
+  const overrides = hostId ? loadMockOverrides()[hostId] ?? {} : {};
+  const effectiveUnlock = Boolean(
+    hostId && 'video.unlockBitrate' in overrides
+      ? overrides['video.unlockBitrate']
+      : mockGlobalValues['video.unlockBitrate']
+  );
+
+  for (const cat of clone.categories) {
+    for (const grp of cat.groups) {
+      for (const item of grp.items) {
+        if ('value' in item) {
+          const gVal = mockGlobalValues[item.key] ?? item.value;
+          if (hostId) {
+            item.defaultValue = gVal;
+            if (item.key in overrides) {
+              item.value = overrides[item.key] as never;
+              item.overridden = true;
+            } else {
+              item.value = gVal as never;
+              item.overridden = false;
+            }
+          } else {
+            item.value = gVal as never;
+          }
+        }
+        if (item.key === 'video.bitrateKbps' && item.type === 'slider') {
+          item.max = effectiveUnlock ? 500000 : 150000;
+        }
+      }
+    }
+  }
+  return hostId ? filterSchemaForHost(clone) : clone;
+}
 
 export const mockAdapter: PlatformAdapter = {
   capabilities: {
@@ -96,11 +161,45 @@ export const mockAdapter: PlatformAdapter = {
 
   async syncPrefs() {},
 
-  async getSettingsSchema() {
-    return JSON.parse(JSON.stringify(MOCK_SETTINGS_SCHEMA));
+  async getSettingsSchema(_customPath, hostId) {
+    return buildMockSchema(hostId);
   },
 
-  async setSetting(key: string, value: SettingPrimitive): Promise<SetSettingResult> {
+  async setSetting(
+    key: string,
+    value: SettingPrimitive,
+    _customPath: string,
+    hostId?: string
+  ): Promise<SetSettingResult> {
+    if (hostId) {
+      const all = loadMockOverrides();
+      const map = { ...(all[hostId] ?? {}) };
+      const gVal = mockGlobalValues[key];
+      let overridden = true;
+      if (gVal === value) {
+        delete map[key];
+        overridden = false;
+      } else {
+        map[key] = value;
+      }
+      if (Object.keys(map).length === 0) delete all[hostId];
+      else all[hostId] = map;
+      saveMockOverrides(all);
+
+      if (key === 'video.unlockBitrate') {
+        return {
+          ok: true,
+          overridden,
+          patch: { [key]: value },
+          schemaUpdates: {
+            'video.bitrateKbps': { max: value ? 500000 : 150000 },
+          },
+        };
+      }
+      return { ok: true, overridden, patch: { [key]: value } };
+    }
+
+    mockGlobalValues[key] = value;
     if (key === 'video.unlockBitrate') {
       return {
         ok: true,
@@ -111,6 +210,38 @@ export const mockAdapter: PlatformAdapter = {
       };
     }
     return { ok: true, patch: { [key]: value } };
+  },
+
+  async resetSetting(
+    key: string,
+    _customPath: string,
+    hostId: string
+  ): Promise<SetSettingResult> {
+    const all = loadMockOverrides();
+    if (all[hostId]) {
+      delete all[hostId][key];
+      if (Object.keys(all[hostId]).length === 0) delete all[hostId];
+      saveMockOverrides(all);
+    }
+    const gVal = mockGlobalValues[key];
+    const res: SetSettingResult = {
+      ok: true,
+      overridden: false,
+      patch: gVal !== undefined ? { [key]: gVal } : undefined,
+    };
+    if (key === 'video.unlockBitrate') {
+      res.schemaUpdates = {
+        'video.bitrateKbps': { max: gVal ? 500000 : 150000 },
+      };
+    }
+    return res;
+  },
+
+  async clearHostSettings(hostId: string): Promise<SetSettingResult> {
+    const all = loadMockOverrides();
+    delete all[hostId];
+    saveMockOverrides(all);
+    return { ok: true, toast: '已恢复全部全局设置' };
   },
 
   async invokeSettingAction(actionId: string): Promise<SetSettingResult> {

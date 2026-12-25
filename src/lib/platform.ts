@@ -50,9 +50,20 @@ export interface PlatformAdapter {
   pairHost(host: HostRecord, pin: string, customPath: string): Promise<{ pin: string }>;
   quitApp(host: HostRecord, customPath: string): Promise<void>;
   syncPrefs(prefs: StreamPrefs, customPath: string): Promise<void>;
-  getSettingsSchema(customPath: string): Promise<SettingsSchema>;
-  setSetting(key: string, value: SettingPrimitive, customPath: string): Promise<SetSettingResult>;
-  invokeSettingAction(actionId: string, customPath: string): Promise<SetSettingResult>;
+  getSettingsSchema(customPath: string, hostId?: string): Promise<SettingsSchema>;
+  setSetting(
+    key: string,
+    value: SettingPrimitive,
+    customPath: string,
+    hostId?: string
+  ): Promise<SetSettingResult>;
+  resetSetting(key: string, customPath: string, hostId: string): Promise<SetSettingResult>;
+  clearHostSettings(hostId: string, customPath: string): Promise<SetSettingResult>;
+  invokeSettingAction(
+    actionId: string,
+    customPath: string,
+    hostId?: string
+  ): Promise<SetSettingResult>;
   startStream(host: HostRecord, app: AppRecord, prefs: StreamPrefs): Promise<void>;
 }
 

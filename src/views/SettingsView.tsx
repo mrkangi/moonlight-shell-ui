@@ -103,11 +103,15 @@ export function SettingsView({
   focusedRowIdx,
   entries,
   searchQuery,
+  hostContext = null,
+  overriddenCount = 0,
   onSearchChange,
   onFocusSearch,
   onSelectCat,
   onFocusRow,
   onSetValue,
+  onResetSetting,
+  onClearHostSettings,
   onOpenPicker,
   onTriggerAction,
 }: {
@@ -117,11 +121,15 @@ export function SettingsView({
   focusedRowIdx: number;
   entries: FlatSettingEntry[];
   searchQuery: string;
+  hostContext?: { id: string; name: string } | null;
+  overriddenCount?: number;
   onSearchChange: (q: string) => void;
   onFocusSearch: () => void;
   onSelectCat: (catId: string) => void;
   onFocusRow: (idx: number) => void;
   onSetValue: (key: string, value: SettingPrimitive) => void;
+  onResetSetting?: (key: string) => void;
+  onClearHostSettings?: () => void;
   onOpenPicker: (item: SelectSettingItem) => void;
   onTriggerAction: (item: SettingItem) => void;
 }) {
@@ -229,6 +237,22 @@ export function SettingsView({
           {isSearching && (
             <span className="set-search-count">找到 {entries.length} 项</span>
           )}
+          {!isSearching && hostContext && (
+            <div className="set-host-meta">
+              <span className="set-search-count">
+                {overriddenCount > 0 ? `已自定义 ${overriddenCount} 项` : '全部跟随全局'}
+              </span>
+              {overriddenCount > 0 && onClearHostSettings && (
+                <button
+                  type="button"
+                  className="btn-reset-host"
+                  onClick={onClearHostSettings}
+                >
+                  全部恢复全局
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <AnimatePresence mode="popLayout" initial={false}>
@@ -287,6 +311,19 @@ export function SettingsView({
                         <div className="srow-meta">
                           <div className="srow-title-line">
                             <span>{item.label}</span>
+                            {hostContext && item.overridden && (
+                              <button
+                                type="button"
+                                className="override-badge"
+                                title="点击恢复全局默认"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onResetSetting?.(item.key);
+                                }}
+                              >
+                                自定义
+                              </button>
+                            )}
                             {item.restartRequired && (
                               <span className="restart-badge">重启生效</span>
                             )}
