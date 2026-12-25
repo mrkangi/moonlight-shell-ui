@@ -563,6 +563,14 @@ export function SettingsView({
   onFocusRow: (idx: number) => void;
 }) {
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const catRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    catRefs.current[activeCat]?.scrollIntoView({
+      block: 'nearest',
+      behavior: 'smooth',
+    });
+  }, [activeCat]);
 
   useEffect(() => {
     if (focusZone === 'rows') {
@@ -593,6 +601,9 @@ export function SettingsView({
           return (
             <button
               key={cat.id}
+              ref={(el) => {
+                catRefs.current[cat.id] = el;
+              }}
               type="button"
               className={`cat ${active ? 'active' : ''}`}
               onClick={() => onSelectCat(cat.id)}
