@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS } from '../mockData';
 import type { PlatformAdapter, RpcEventMessage } from '../platform';
+import type { SetSettingResult, SettingPrimitive, SettingsSchema } from '../settingsProtocol';
 import type { AppRecord, HostRecord, ShellState, StreamPrefs } from '../types';
 
 interface NativeAndroidBridge {
@@ -192,6 +193,18 @@ export const androidAdapter: PlatformAdapter = {
 
   async syncPrefs(prefs) {
     await callNative('setPrefs', { ...prefs });
+  },
+
+  getSettingsSchema() {
+    return callNative<SettingsSchema>('getSettingsSchema');
+  },
+
+  setSetting(key: string, value: SettingPrimitive) {
+    return callNative<SetSettingResult>('setSetting', { key, value });
+  },
+
+  invokeSettingAction(actionId: string) {
+    return callNative<SetSettingResult>('invokeSettingAction', { actionId });
   },
 
   async startStream(host, app, prefs) {

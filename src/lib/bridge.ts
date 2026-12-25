@@ -1,4 +1,5 @@
 import { getPlatformAdapter, type RpcEventMessage } from './platform';
+import type { SetSettingResult, SettingPrimitive, SettingsSchema } from './settingsProtocol';
 import type {
   AppRecord,
   HostRecord,
@@ -107,6 +108,25 @@ export function quitRunningApp(host: HostRecord, moonlightPath: string): Promise
 
 export function syncPrefsRpc(prefs: StreamPrefs, moonlightPath: string): Promise<void> {
   return getPlatformAdapter().syncPrefs(prefs, moonlightPath);
+}
+
+export function getSettingsSchemaRpc(moonlightPath: string): Promise<SettingsSchema> {
+  return getPlatformAdapter().getSettingsSchema(moonlightPath);
+}
+
+export function setSettingRpc(
+  key: string,
+  value: SettingPrimitive,
+  moonlightPath: string
+): Promise<SetSettingResult> {
+  return getPlatformAdapter().setSetting(key, value, moonlightPath);
+}
+
+export function invokeSettingActionRpc(
+  actionId: string,
+  moonlightPath: string
+): Promise<SetSettingResult> {
+  return getPlatformAdapter().invokeSettingAction(actionId, moonlightPath);
 }
 
 export function startStream(

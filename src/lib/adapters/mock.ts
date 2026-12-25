@@ -1,5 +1,7 @@
 import { DEFAULT_PREFS, DEMO_APPS, DEMO_HOSTS } from '../mockData';
+import { MOCK_SETTINGS_SCHEMA } from '../mockSettingsSchema';
 import type { PlatformAdapter } from '../platform';
+import type { SetSettingResult, SettingPrimitive } from '../settingsProtocol';
 import type { ShellState } from '../types';
 
 const STORAGE_KEY = 'moonlight-shell-state-v1';
@@ -93,6 +95,27 @@ export const mockAdapter: PlatformAdapter = {
   },
 
   async syncPrefs() {},
+
+  async getSettingsSchema() {
+    return JSON.parse(JSON.stringify(MOCK_SETTINGS_SCHEMA));
+  },
+
+  async setSetting(key: string, value: SettingPrimitive): Promise<SetSettingResult> {
+    if (key === 'video.unlockBitrate') {
+      return {
+        ok: true,
+        patch: { [key]: value },
+        schemaUpdates: {
+          'video.bitrateKbps': { max: value ? 500000 : 150000 },
+        },
+      };
+    }
+    return { ok: true, patch: { [key]: value } };
+  },
+
+  async invokeSettingAction(actionId: string): Promise<SetSettingResult> {
+    return { ok: true, toast: `预览模式：已执行 ${actionId}` };
+  },
 
   async startStream() {
     await new Promise((r) => setTimeout(r, 1200));

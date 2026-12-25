@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Check } from 'lucide-react';
 import { EASE_OUT } from '../lib/motion';
 
 export function ModalSheet({
@@ -341,6 +342,69 @@ export function ConfirmModal({
         >
           {confirmLabel}
         </button>
+      </div>
+    </ModalSheet>
+  );
+}
+
+export function PickerModal({
+  open,
+  title,
+  desc,
+  options,
+  value,
+  activeIndex,
+  onHoverIndex,
+  onSelect,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  desc?: string;
+  options: { value: string | number | boolean; label: string }[];
+  value: string | number | boolean;
+  activeIndex: number;
+  onHoverIndex: (idx: number) => void;
+  onSelect: (val: string | number | boolean) => void;
+  onClose: () => void;
+}) {
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      itemRefs.current[activeIndex]?.scrollIntoView({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+    }
+  }, [open, activeIndex]);
+
+  return (
+    <ModalSheet open={open} onClose={onClose}>
+      <h3 className="sheet-title">{title}</h3>
+      {desc && <p className="sheet-sub">{desc}</p>}
+      <div className="picker-list" role="listbox" aria-label={title}>
+        {options.map((opt, idx) => {
+          const selected = opt.value === value;
+          const focused = idx === activeIndex;
+          return (
+            <button
+              key={String(opt.value)}
+              ref={(el) => {
+                itemRefs.current[idx] = el;
+              }}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              className={`picker-opt ${focused ? 'foc' : ''} ${selected ? 'sel' : ''}`}
+              onMouseEnter={() => onHoverIndex(idx)}
+              onClick={() => onSelect(opt.value)}
+            >
+              <span>{opt.label}</span>
+              {selected && <Check size={16} strokeWidth={2.5} />}
+            </button>
+          );
+        })}
       </div>
     </ModalSheet>
   );

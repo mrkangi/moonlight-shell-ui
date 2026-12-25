@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS } from '../mockData';
 import type { PlatformAdapter, RpcEventMessage } from '../platform';
+import type { SetSettingResult, SettingPrimitive, SettingsSchema } from '../settingsProtocol';
 import type { AppRecord, HostRecord, ShellState, StreamPrefs } from '../types';
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -135,10 +136,30 @@ export const tauriAdapter: PlatformAdapter = {
     await rpcCall('setPrefs', { ...prefs }, customPath);
   },
 
+  getSettingsSchema(customPath) {
+    return rpcCall<SettingsSchema>('getSettingsSchema', {}, customPath);
+  },
+
+  async setSetting(key: string, value: SettingPrimitive, customPath: string) {
+    if (key === 'shell.displayMode') {
+      await invoke('set_display_mode', { mode: String(value) });
+      return { ok: true };
+    }
+    if (key === 'shell.moonlightPath') {
+      return { ok: true, restartRequired: true };
+    }
+    return rpcCall<SetSettingResult>('setSetting', { key, value }, customPath);
+  },
+
+  invokeSettingAction(actionId: string, customPath: string) {
+    return rpcCall<SetSettingResult>('invokeSettingAction', { actionId }, customPath);
+  },
+
   async startStream(host, app, prefs) {
+    // StreamingPreferences are already persisted via setSetting; do not send stale shell prefs.
     await rpcCall(
       'startStream',
-      { uuid: host.uuid ?? host.id, appId: app.id, prefs: { ...prefs } },
+      { uuid: host.uuid ?? host.id, appId: app.id },
       prefs.moonlightPath
     );
   },

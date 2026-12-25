@@ -1,569 +1,133 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ChevronRight,
   Gamepad2,
+  Info,
   Keyboard,
+  Layers,
   Monitor,
+  Search,
   Server,
+  Shield,
   SlidersHorizontal,
   Sparkles,
   Volume2,
+  X,
 } from 'lucide-react';
 import { MonoSlider, MonoSwitch, SegBar } from '../components/Controls';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
-import type { PlatformCapabilities, SettingsCatId, StreamPrefs } from '../lib/types';
+import {
+  formatSliderValue,
+  isSettingEnabled,
+  shouldUseSegment,
+  type SelectSettingItem,
+  type SettingCategory,
+  type SettingIconId,
+  type SettingItem,
+  type SettingPrimitive,
+  type SettingsSchema,
+} from '../lib/settingsProtocol';
 
-export const SETTINGS_CATS: {
-  id: SettingsCatId;
-  label: string;
-  icon: typeof Monitor;
-}[] = [
-  { id: 'basic', label: '基础', icon: Monitor },
-  { id: 'audio', label: '音频', icon: Volume2 },
-  { id: 'host', label: '主机', icon: Server },
-  { id: 'interface', label: '界面', icon: Sparkles },
-  { id: 'input', label: '输入', icon: Keyboard },
-  { id: 'gamepad', label: '手柄', icon: Gamepad2 },
-  { id: 'advanced', label: '高级', icon: SlidersHorizontal },
-];
+const ICON_MAP: Record<SettingIconId, typeof Monitor> = {
+  monitor: Monitor,
+  volume: Volume2,
+  server: Server,
+  sparkles: Sparkles,
+  keyboard: Keyboard,
+  gamepad: Gamepad2,
+  sliders: SlidersHorizontal,
+  info: Info,
+  shield: Shield,
+  layers: Layers,
+};
 
-const RESOLUTIONS = [
-  { width: 1280, height: 720, label: '720p' },
-  { width: 1920, height: 1080, label: '1080p' },
-  { width: 2560, height: 1440, label: '1440p' },
-  { width: 3840, height: 2160, label: '4K' },
-];
+export interface FlatSettingEntry {
+  item: SettingItem;
+  groupLabel: string;
+  catLabel: string;
+  catId: string;
+  enabled: boolean;
+}
 
-export type SettingRowDef =
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'switch';
-      value: boolean;
-      onToggle: (next: boolean) => void;
-    }
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'segment';
-      value: string | number;
-      options: { value: string | number; label: string }[];
-      onSelect: (next: string | number) => void;
-    }
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'slider';
-      value: number;
-      min: number;
-      max: number;
-      step: number;
-      format: (v: number) => string;
-      onChange: (v: number) => void;
-    }
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'status';
-      valueText: string;
-      dotClass: string;
-    }
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'input';
-      value: string;
-      placeholder: string;
-      onChange: (v: string) => void;
-    }
-  | {
-      id: string;
-      group: string;
-      label: string;
-      desc?: string;
-      kind: 'button';
-      buttonLabel: string;
-      danger?: boolean;
-      onPress: () => void;
-    };
+export function getVisibleSettingEntries(
+  schema: SettingsSchema,
+  activeCatId: string,
+  searchQuery: string,
+  values: Record<string, SettingPrimitive>
+): FlatSettingEntry[] {
+  const q = searchQuery.trim().toLowerCase();
+  const entries: FlatSettingEntry[] = [];
 
-export function buildSettingsRows(
-  cat: SettingsCatId,
-  prefs: StreamPrefs,
-  caps: PlatformCapabilities,
-  moonlightFound: string | null,
-  gamepadName: string | null,
-  onUpdatePrefs: (patch: Partial<StreamPrefs>) => void,
-  onResetPrefs: () => void,
-  onOpenNativeSettings: () => void
-): SettingRowDef[] {
-  const resKey = `${prefs.width}x${prefs.height}`;
-
-  if (cat === 'basic') {
-    return [
-      {
-        id: 'resolution',
-        group: '视频',
-        label: '分辨率',
-        kind: 'segment',
-        value: resKey,
-        options: RESOLUTIONS.map((r) => ({ value: `${r.width}x${r.height}`, label: r.label })),
-        onSelect: (val) => {
-          const hit = RESOLUTIONS.find((r) => `${r.width}x${r.height}` === val);
-          if (hit) onUpdatePrefs({ width: hit.width, height: hit.height });
-        },
-      },
-      {
-        id: 'fps',
-        group: '视频',
-        label: '帧率',
-        kind: 'segment',
-        value: prefs.fps,
-        options: [
-          { value: 60, label: '60' },
-          { value: 120, label: '120' },
-          { value: 144, label: '144' },
-        ],
-        onSelect: (fps) => onUpdatePrefs({ fps: Number(fps) }),
-      },
-      {
-        id: 'bitrate',
-        group: '视频',
-        label: '视频码率',
-        kind: 'slider',
-        value: Math.round(prefs.bitrateKbps / 1000),
-        min: 5,
-        max: 150,
-        step: 5,
-        format: (v) => `${v} Mbps`,
-        onChange: (mbps) => onUpdatePrefs({ bitrateKbps: mbps * 1000 }),
-      },
-      {
-        id: 'codec',
-        group: '视频',
-        label: '视频编码',
-        kind: 'segment',
-        value: prefs.videoCodec,
-        options: [
-          { value: 'H.264', label: 'H.264' },
-          { value: 'HEVC', label: 'HEVC' },
-          { value: 'AV1', label: 'AV1' },
-          { value: 'auto', label: '自动' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ videoCodec: v as StreamPrefs['videoCodec'] }),
-      },
-      {
-        id: 'hdr',
-        group: '显示',
-        label: 'HDR 串流',
-        kind: 'switch',
-        value: prefs.hdr,
-        onToggle: (hdr) => onUpdatePrefs({ hdr }),
-      },
-      {
-        id: 'yuv444',
-        group: '显示',
-        label: 'YUV 4:4:4',
-        kind: 'switch',
-        value: prefs.yuv444,
-        onToggle: (yuv444) => onUpdatePrefs({ yuv444 }),
-      },
-      {
-        id: 'displayMode',
-        group: '显示',
-        label: '串流画面模式',
-        kind: 'segment',
-        value: prefs.displayMode,
-        options: [
-          { value: 'windowed', label: '窗口' },
-          { value: 'fullscreen', label: '全屏' },
-          { value: 'borderless', label: '无边框' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ displayMode: v as StreamPrefs['displayMode'] }),
-      },
-    ];
-  }
-
-  if (cat === 'audio') {
-    return [
-      {
-        id: 'audioConfig',
-        group: '输出',
-        label: '声道配置',
-        kind: 'segment',
-        value: prefs.audioConfig,
-        options: [
-          { value: 'stereo', label: '立体声' },
-          { value: '5.1-surround', label: '5.1' },
-          { value: '7.1-surround', label: '7.1' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ audioConfig: v as StreamPrefs['audioConfig'] }),
-      },
-      {
-        id: 'audioOnHost',
-        group: '输出',
-        label: '在主机同时播放音频',
-        desc: '串流时保留被控电脑扬声器输出',
-        kind: 'switch',
-        value: prefs.audioOnHost,
-        onToggle: (audioOnHost) => onUpdatePrefs({ audioOnHost }),
-      },
-      {
-        id: 'muteOnFocusLoss',
-        group: '输出',
-        label: '失去焦点时静音',
-        kind: 'switch',
-        value: prefs.muteOnFocusLoss,
-        onToggle: (muteOnFocusLoss) => onUpdatePrefs({ muteOnFocusLoss }),
-      },
-    ];
-  }
-
-  if (cat === 'host') {
-    const rows: SettingRowDef[] = [
-      {
-        id: 'enableMdns',
-        group: '主机行为',
-        label: '自动发现局域网主机',
-        kind: 'switch',
-        value: prefs.enableMdns,
-        onToggle: (enableMdns) => onUpdatePrefs({ enableMdns }),
-      },
-      {
-        id: 'gameOptimization',
-        group: '主机行为',
-        label: '游戏画面优化',
-        desc: '允许主机按掌机分辨率自动调整游戏设置',
-        kind: 'switch',
-        value: prefs.gameOptimization,
-        onToggle: (gameOptimization) => onUpdatePrefs({ gameOptimization }),
-      },
-      {
-        id: 'quitAfter',
-        group: '主机行为',
-        label: '断开后退出主机应用',
-        kind: 'switch',
-        value: prefs.quitAfter,
-        onToggle: (quitAfter) => onUpdatePrefs({ quitAfter }),
-      },
-      {
-        id: 'keepAwake',
-        group: '主机行为',
-        label: '串流时保持屏幕常亮',
-        kind: 'switch',
-        value: prefs.keepAwake,
-        onToggle: (keepAwake) => onUpdatePrefs({ keepAwake }),
-      },
-    ];
-    if (caps.supportsVirtualDisplay) {
-      rows.push({
-        id: 'useVirtualDisplay',
-        group: '主机行为',
-        label: '默认使用虚拟显示器',
-        desc: '适配 Apollo / Artemis 虚拟屏，不占用主机物理显示器',
-        kind: 'switch',
-        value: Boolean(prefs.useVirtualDisplay),
-        onToggle: (useVirtualDisplay) => onUpdatePrefs({ useVirtualDisplay }),
-      });
-    }
-    return rows;
-  }
-
-  if (cat === 'interface') {
-    const rows: SettingRowDef[] = [];
-    if (caps.supportsShellMode) {
-      rows.push({
-        id: 'shellMode',
-        group: '外观与启动',
-        label: '启动器显示模式',
-        kind: 'segment',
-        value: prefs.shellMode,
-        options: [
-          { value: 'fullscreen', label: '全屏' },
-          { value: 'borderless', label: '无边框' },
-          { value: 'windowed', label: '窗口' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ shellMode: v as StreamPrefs['shellMode'] }),
-      });
-    }
-    rows.push(
-      {
-        id: 'theme',
-        group: '外观与启动',
-        label: '外观主题',
-        kind: 'segment',
-        value: prefs.theme,
-        options: [
-          { value: 'dark', label: '深邃黑' },
-          { value: 'light', label: '霜白' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ theme: v as StreamPrefs['theme'] }),
-      },
-      {
-        id: 'glyph',
-        group: '外观与启动',
-        label: '按键提示图标',
-        kind: 'segment',
-        value: prefs.glyph,
-        options: [
-          { value: 'xbox', label: 'Xbox' },
-          { value: 'ps', label: 'PlayStation' },
-        ],
-        onSelect: (v) => onUpdatePrefs({ glyph: v as StreamPrefs['glyph'] }),
-      },
-      {
-        id: 'perfOverlay',
-        group: '外观与启动',
-        label: '串流时显示性能统计',
-        kind: 'switch',
-        value: prefs.performanceOverlay,
-        onToggle: (performanceOverlay) => onUpdatePrefs({ performanceOverlay }),
-      }
-    );
-    return rows;
-  }
-
-  if (cat === 'input') {
-    return [
-      {
-        id: 'absoluteMouse',
-        group: '鼠标与触控',
-        label: '远程桌面鼠标优化',
-        kind: 'switch',
-        value: prefs.absoluteMouse,
-        onToggle: (absoluteMouse) => onUpdatePrefs({ absoluteMouse }),
-      },
-      {
-        id: 'swapMouseButtons',
-        group: '鼠标与触控',
-        label: '交换鼠标左右键',
-        kind: 'switch',
-        value: prefs.swapMouseButtons,
-        onToggle: (swapMouseButtons) => onUpdatePrefs({ swapMouseButtons }),
-      },
-      {
-        id: 'touchscreenTrackpad',
-        group: '鼠标与触控',
-        label: '触屏模拟触控板',
-        kind: 'switch',
-        value: prefs.touchscreenTrackpad,
-        onToggle: (touchscreenTrackpad) => onUpdatePrefs({ touchscreenTrackpad }),
-      },
-      {
-        id: 'reverseScroll',
-        group: '鼠标与触控',
-        label: '反转滚轮方向',
-        kind: 'switch',
-        value: prefs.reverseScroll,
-        onToggle: (reverseScroll) => onUpdatePrefs({ reverseScroll }),
-      },
-      {
-        id: 'captureSystemKeys',
-        group: '鼠标与触控',
-        label: '捕获系统快捷键',
-        kind: 'segment',
-        value: prefs.captureSystemKeys,
-        options: [
-          { value: 'never', label: '从不' },
-          { value: 'fullscreen', label: '全屏' },
-          { value: 'always', label: '始终' },
-        ],
-        onSelect: (v) =>
-          onUpdatePrefs({ captureSystemKeys: v as StreamPrefs['captureSystemKeys'] }),
-      },
-    ];
-  }
-
-  if (cat === 'gamepad') {
-    const rows: SettingRowDef[] = [
-      {
-        id: 'padStatus',
-        group: '控制器',
-        label: '当前手柄状态',
-        kind: 'status',
-        dotClass: gamepadName ? 'green' : caps.nativeKeyForwarding ? 'green' : 'muted',
-        valueText: gamepadName
-          ? gamepadName.slice(0, 32)
-          : caps.nativeKeyForwarding
-            ? '由系统原生按键接管'
-            : '未检测到手柄（可用键盘操作）',
-      },
-      {
-        id: 'multiController',
-        group: '控制器',
-        label: '多手柄支持',
-        kind: 'switch',
-        value: prefs.multiController,
-        onToggle: (multiController) => onUpdatePrefs({ multiController }),
-      },
-      {
-        id: 'swapFaceButtons',
-        group: '控制器',
-        label: '交换 A/B 与 X/Y（任天堂布局）',
-        kind: 'switch',
-        value: prefs.swapFaceButtons,
-        onToggle: (swapFaceButtons) => onUpdatePrefs({ swapFaceButtons }),
-      },
-    ];
-    if (caps.supportsGamepadCombos) {
-      rows.push(
-        {
-          id: 'guideButtonCombo',
-          group: '控制器',
-          label: '模拟 PS / Guide 键',
-          desc: '无 PS 键时组合触发；长按不会误开鼠标模式',
-          kind: 'segment',
-          value: prefs.guideButtonCombo,
-          options: [
-            { value: 'off', label: '关闭' },
-            { value: 'select-start', label: 'Sel+Start' },
-            { value: 'select-l3', label: 'Sel+L3' },
-            { value: 'select-r3', label: 'Sel+R3' },
-            { value: 'lb-rb-select', label: 'LB+RB+Sel' },
-          ],
-          onSelect: (v) =>
-            onUpdatePrefs({ guideButtonCombo: v as StreamPrefs['guideButtonCombo'] }),
-        },
-        {
-          id: 'touchpadButtonCombo',
-          group: '控制器',
-          label: '模拟 PS 触控板按键',
-          desc:
-            prefs.touchpadButtonCombo !== 'off' &&
-            prefs.touchpadButtonCombo === prefs.guideButtonCombo
-              ? '与模拟 PS 键组合冲突，将优先触发 PS 键'
-              : '同时按住模拟触控板点击，不影响退出组合键',
-          kind: 'segment',
-          value: prefs.touchpadButtonCombo,
-          options: [
-            { value: 'off', label: '关闭' },
-            { value: 'select-r3', label: 'Sel+R3' },
-            { value: 'select-l3', label: 'Sel+L3' },
-            { value: 'select-down', label: 'Sel+下' },
-          ],
-          onSelect: (v) =>
-            onUpdatePrefs({ touchpadButtonCombo: v as StreamPrefs['touchpadButtonCombo'] }),
+  if (q.length > 0) {
+    for (const cat of schema.categories) {
+      for (const grp of cat.groups) {
+        for (const item of grp.items) {
+          const hay = `${item.label} ${item.desc ?? ''} ${item.key} ${grp.label} ${cat.label}`.toLowerCase();
+          if (hay.includes(q)) {
+            entries.push({
+              item,
+              groupLabel: grp.label,
+              catLabel: cat.label,
+              catId: cat.id,
+              enabled: isSettingEnabled(item, values),
+            });
+          }
         }
-      );
+      }
     }
-    rows.push({
-      id: 'backgroundGamepad',
-      group: '控制器',
-      label: '后台响应手柄输入',
-      kind: 'switch',
-      value: prefs.backgroundGamepad,
-      onToggle: (backgroundGamepad) => onUpdatePrefs({ backgroundGamepad }),
-    });
-    return rows;
+    return entries;
   }
 
-  const advRows: SettingRowDef[] = [
-    {
-      id: 'videoDecoder',
-      group: '解码与内核',
-      label: '视频解码器',
-      kind: 'segment',
-      value: prefs.videoDecoder,
-      options: [
-        { value: 'auto', label: '自动' },
-        { value: 'hardware', label: '硬解' },
-        { value: 'software', label: '软解' },
-      ],
-      onSelect: (v) => onUpdatePrefs({ videoDecoder: v as StreamPrefs['videoDecoder'] }),
-    },
-    {
-      id: 'vsync',
-      group: '解码与内核',
-      label: '垂直同步 (V-Sync)',
-      kind: 'switch',
-      value: prefs.vsync,
-      onToggle: (vsync) => onUpdatePrefs({ vsync }),
-    },
-    {
-      id: 'framePacing',
-      group: '解码与内核',
-      label: '帧率平滑',
-      kind: 'switch',
-      value: prefs.framePacing,
-      onToggle: (framePacing) => onUpdatePrefs({ framePacing }),
-    },
-    {
-      id: 'packetSize',
-      group: '解码与内核',
-      label: '数据包大小',
-      kind: 'slider',
-      value: prefs.packetSize,
-      min: 1024,
-      max: 1392,
-      step: 32,
-      format: (v) => `${v} B`,
-      onChange: (packetSize) => onUpdatePrefs({ packetSize }),
-    },
-  ];
-  if (caps.supportsCustomBinaryPath) {
-    advRows.push({
-      id: 'moonlightPath',
-      group: '解码与内核',
-      label: 'Moonlight 可执行文件路径',
-      desc: moonlightFound
-        ? `已自动检测到：${moonlightFound}`
-        : '留空将自动查找 ./moonlight/ 或默认安装位置',
-      kind: 'input',
-      value: prefs.moonlightPath,
-      placeholder: '留空自动探测 Moonlight.exe',
-      onChange: (moonlightPath) => onUpdatePrefs({ moonlightPath }),
-    });
+  const cat: SettingCategory | undefined =
+    schema.categories.find((c) => c.id === activeCatId) ?? schema.categories[0];
+  if (!cat) return [];
+  for (const grp of cat.groups) {
+    for (const item of grp.items) {
+      entries.push({
+        item,
+        groupLabel: grp.label,
+        catLabel: cat.label,
+        catId: cat.id,
+        enabled: isSettingEnabled(item, values),
+      });
+    }
   }
-  if (caps.supportsNativeSettings) {
-    advRows.push({
-      id: 'nativeSettings',
-      group: '维护',
-      label: '打开 Artemis 原生高级设置',
-      desc: '调整超分、触控映射、解码器细项等 Android 专属选项',
-      kind: 'button',
-      buttonLabel: '打开原生设置',
-      onPress: onOpenNativeSettings,
-    });
-  }
-  advRows.push({
-    id: 'reset',
-    group: '维护',
-    label: '恢复全部默认设置',
-    kind: 'button',
-    buttonLabel: '恢复默认',
-    danger: true,
-    onPress: onResetPrefs,
-  });
-  return advRows;
+  return entries;
 }
 
 export function SettingsView({
+  schema,
   activeCat,
   focusZone,
   focusedRowIdx,
-  rows,
+  entries,
+  searchQuery,
+  onSearchChange,
+  onFocusSearch,
   onSelectCat,
   onFocusRow,
+  onSetValue,
+  onOpenPicker,
+  onTriggerAction,
 }: {
-  activeCat: SettingsCatId;
-  focusZone: 'cats' | 'rows';
+  schema: SettingsSchema;
+  activeCat: string;
+  focusZone: 'cats' | 'search' | 'rows';
   focusedRowIdx: number;
-  rows: SettingRowDef[];
-  onSelectCat: (cat: SettingsCatId) => void;
+  entries: FlatSettingEntry[];
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  onFocusSearch: () => void;
+  onSelectCat: (catId: string) => void;
   onFocusRow: (idx: number) => void;
+  onSetValue: (key: string, value: SettingPrimitive) => void;
+  onOpenPicker: (item: SelectSettingItem) => void;
+  onTriggerAction: (item: SettingItem) => void;
 }) {
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const catRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const isSearching = searchQuery.trim().length > 0;
 
   useEffect(() => {
     catRefs.current[activeCat]?.scrollIntoView({
@@ -579,25 +143,29 @@ export function SettingsView({
         behavior: 'smooth',
       });
     }
-  }, [focusZone, focusedRowIdx, activeCat]);
+  }, [focusZone, focusedRowIdx, activeCat, searchQuery]);
 
-  // Preserve group order cleanly
-  const groups: { name: string; items: { row: SettingRowDef; index: number }[] }[] = [];
-  rows.forEach((row, index) => {
-    let g = groups.find((x) => x.name === row.group);
+  // Group entries preserving order (when searching, group by category label)
+  const groups: { name: string; items: { entry: FlatSettingEntry; index: number }[] }[] = [];
+  entries.forEach((entry, index) => {
+    const gName = isSearching ? `${entry.catLabel} · ${entry.groupLabel}` : entry.groupLabel;
+    let g = groups.find((x) => x.name === gName);
     if (!g) {
-      g = { name: row.group, items: [] };
+      g = { name: gName, items: [] };
       groups.push(g);
     }
-    g.items.push({ row, index });
+    g.items.push({ entry, index });
   });
+
+  const activeCategory =
+    schema.categories.find((c) => c.id === activeCat) ?? schema.categories[0];
 
   return (
     <div className="set-layout">
       <aside className="set-cats" aria-label="设置分类">
-        {SETTINGS_CATS.map((cat) => {
-          const Icon = cat.icon;
-          const active = cat.id === activeCat;
+        {schema.categories.map((cat) => {
+          const Icon = ICON_MAP[cat.icon] ?? SlidersHorizontal;
+          const active = !isSearching && cat.id === activeCategory?.id;
           return (
             <button
               key={cat.id}
@@ -606,7 +174,10 @@ export function SettingsView({
               }}
               type="button"
               className={`cat ${active ? 'active' : ''}`}
-              onClick={() => onSelectCat(cat.id)}
+              onClick={() => {
+                if (isSearching) onSearchChange('');
+                onSelectCat(cat.id);
+              }}
             >
               {active && focusZone === 'cats' && (
                 <motion.div
@@ -623,104 +194,207 @@ export function SettingsView({
       </aside>
 
       <div className="set-body-wrap">
+        <div className="set-search-row">
+          <div
+            className={`set-search ${focusZone === 'search' ? 'focused' : ''}`}
+            onClick={() => {
+              onFocusSearch();
+              document.getElementById('setting-search-input')?.focus();
+            }}
+          >
+            <Search size={15} strokeWidth={2} className="set-search-icon" />
+            <input
+              id="setting-search-input"
+              type="text"
+              className="set-search-input"
+              placeholder="搜索全部设置项…"
+              value={searchQuery}
+              onFocus={onFocusSearch}
+              onChange={(e) => onSearchChange(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="set-search-clear"
+                aria-label="清空搜索"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSearchChange('');
+                }}
+              >
+                <X size={14} strokeWidth={2.2} />
+              </button>
+            )}
+          </div>
+          {isSearching && (
+            <span className="set-search-count">找到 {entries.length} 项</span>
+          )}
+        </div>
+
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.main
-            key={activeCat}
+            key={isSearching ? `search:${searchQuery}` : activeCategory?.id ?? 'empty'}
             className="set-body"
             initial={{ opacity: 0, transform: 'translateY(6px)' }}
             animate={{
               opacity: 1,
               transform: 'translateY(0px)',
-              transition: { duration: 0.16, ease: EASE_OUT },
+              transition: { duration: 0.14, ease: EASE_OUT },
             }}
             exit={{
               opacity: 0,
               transform: 'translateY(-4px)',
-              transition: { duration: 0.11, ease: EASE_OUT },
+              transition: { duration: 0.09, ease: EASE_OUT },
             }}
           >
-            <h2 className="set-h">
-              {SETTINGS_CATS.find((c) => c.id === activeCat)?.label}
-            </h2>
+            {!isSearching && activeCategory && (
+              <h2 className="set-h">{activeCategory.label}</h2>
+            )}
+
+            {entries.length === 0 && (
+              <div className="set-empty">
+                {isSearching ? `未找到匹配「${searchQuery}」的设置项` : '此分类暂无可配置项'}
+              </div>
+            )}
 
             {groups.map((grp) => (
               <div key={grp.name}>
                 <div className="grp-label">{grp.name}</div>
                 <div className="grp">
-                  {grp.items.map(({ row, index }) => {
+                  {grp.items.map(({ entry, index }) => {
+                    const { item, enabled } = entry;
                     const isFocused = focusZone === 'rows' && focusedRowIdx === index;
+
                     return (
                       <div
-                        key={row.id}
-                        id={`setting-row-${row.id}`}
+                        key={item.key}
+                        id={`setting-row-${item.key}`}
                         ref={(el) => {
                           rowRefs.current[index] = el;
                         }}
-                        className={`srow ${isFocused ? 'focused' : ''}`}
+                        className={`srow ${isFocused ? 'focused' : ''} ${!enabled ? 'disabled' : ''}`}
                         onClick={() => {
                           onFocusRow(index);
-                          if (row.kind === 'switch') row.onToggle(!row.value);
-                          else if (row.kind === 'button') row.onPress();
+                          if (!enabled) return;
+                          if (item.type === 'toggle') onSetValue(item.key, !item.value);
+                          else if (item.type === 'select' && !shouldUseSegment(item)) onOpenPicker(item);
+                          else if (item.type === 'action') onTriggerAction(item);
+                          else if (item.type === 'text') {
+                            document.getElementById(`setting-input-${item.key}`)?.focus();
+                          }
                         }}
                       >
                         <div className="srow-meta">
-                          <span>{row.label}</span>
-                          {row.desc && <span className="srow-desc">{row.desc}</span>}
+                          <div className="srow-title-line">
+                            <span>{item.label}</span>
+                            {item.restartRequired && (
+                              <span className="restart-badge">重启生效</span>
+                            )}
+                          </div>
+                          {item.desc && <span className="srow-desc">{item.desc}</span>}
                         </div>
 
                         <div className="srow-r">
-                          {row.kind === 'switch' && (
+                          {item.type === 'toggle' && (
                             <MonoSwitch
-                              label={row.label}
-                              checked={row.value}
-                              onChange={row.onToggle}
+                              label={item.label}
+                              checked={Boolean(item.value)}
+                              onChange={(next) => {
+                                if (enabled) onSetValue(item.key, next);
+                              }}
                             />
                           )}
-                          {row.kind === 'segment' && (
+
+                          {item.type === 'select' && shouldUseSegment(item) && (
                             <SegBar
-                              groupId={row.id}
-                              value={row.value}
-                              options={row.options}
-                              onChange={row.onSelect}
+                              groupId={item.key}
+                              value={String(item.value)}
+                              options={item.options.map((o) => ({
+                                value: String(o.value),
+                                label: o.label,
+                              }))}
+                              onChange={(strVal) => {
+                                if (!enabled) return;
+                                const hit = item.options.find((o) => String(o.value) === strVal);
+                                onSetValue(item.key, hit ? hit.value : strVal);
+                              }}
                             />
                           )}
-                          {row.kind === 'slider' && (
-                            <MonoSlider
-                              label={row.label}
-                              value={row.value}
-                              min={row.min}
-                              max={row.max}
-                              step={row.step}
-                              format={row.format}
-                              onChange={row.onChange}
-                            />
-                          )}
-                          {row.kind === 'status' && (
-                            <>
-                              <span className={`dot ${row.dotClass}`} />
-                              <span>{row.valueText}</span>
-                            </>
-                          )}
-                          {row.kind === 'input' && (
-                            <input
-                              id={`setting-input-${row.id}`}
-                              className="path-input"
-                              placeholder={row.placeholder}
-                              value={row.value}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => row.onChange(e.target.value)}
-                            />
-                          )}
-                          {row.kind === 'button' && (
+
+                          {item.type === 'select' && !shouldUseSegment(item) && (
                             <button
                               type="button"
-                              className={`btn sm ${row.danger ? 'danger-text' : ''}`}
+                              className="picker-trigger"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                row.onPress();
+                                onFocusRow(index);
+                                if (enabled) onOpenPicker(item);
                               }}
                             >
-                              {row.buttonLabel}
+                              <span className="picker-trigger-label">
+                                {item.options.find((o) => o.value === item.value)?.label ??
+                                  String(item.value)}
+                              </span>
+                              <ChevronRight size={15} strokeWidth={2.2} />
+                            </button>
+                          )}
+
+                          {item.type === 'slider' && (
+                            <MonoSlider
+                              label={item.label}
+                              value={Number(item.value)}
+                              min={item.min}
+                              max={item.max}
+                              step={item.step}
+                              format={(v) => formatSliderValue(item, v)}
+                              onChange={(v) => {
+                                if (enabled) onSetValue(item.key, v);
+                              }}
+                            />
+                          )}
+
+                          {item.type === 'status' && (
+                            <>
+                              <span
+                                className={`dot ${
+                                  item.tone === 'ok'
+                                    ? 'green'
+                                    : item.tone === 'warn'
+                                      ? 'amber'
+                                      : 'muted'
+                                }`}
+                              />
+                              <span>{item.valueText}</span>
+                            </>
+                          )}
+
+                          {item.type === 'text' && (
+                            <input
+                              id={`setting-input-${item.key}`}
+                              className="path-input"
+                              inputMode={item.inputMode === 'number' ? 'numeric' : 'text'}
+                              placeholder={item.placeholder ?? ''}
+                              value={String(item.value ?? '')}
+                              disabled={!enabled}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                if (enabled) onSetValue(item.key, e.target.value);
+                              }}
+                            />
+                          )}
+
+                          {item.type === 'action' && (
+                            <button
+                              type="button"
+                              className={`btn sm ${item.danger ? 'danger-text' : ''}`}
+                              disabled={!enabled}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onFocusRow(index);
+                                if (enabled) onTriggerAction(item);
+                              }}
+                            >
+                              {item.buttonLabel}
                             </button>
                           )}
                         </div>

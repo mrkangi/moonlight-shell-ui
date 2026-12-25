@@ -2,6 +2,11 @@ import { androidAdapter } from './adapters/android';
 import { mockAdapter } from './adapters/mock';
 import { tauriAdapter } from './adapters/tauri';
 import type {
+  SetSettingResult,
+  SettingPrimitive,
+  SettingsSchema,
+} from './settingsProtocol';
+import type {
   AppRecord,
   HostRecord,
   PlatformCapabilities,
@@ -45,6 +50,9 @@ export interface PlatformAdapter {
   pairHost(host: HostRecord, pin: string, customPath: string): Promise<{ pin: string }>;
   quitApp(host: HostRecord, customPath: string): Promise<void>;
   syncPrefs(prefs: StreamPrefs, customPath: string): Promise<void>;
+  getSettingsSchema(customPath: string): Promise<SettingsSchema>;
+  setSetting(key: string, value: SettingPrimitive, customPath: string): Promise<SetSettingResult>;
+  invokeSettingAction(actionId: string, customPath: string): Promise<SetSettingResult>;
   startStream(host: HostRecord, app: AppRecord, prefs: StreamPrefs): Promise<void>;
 }
 

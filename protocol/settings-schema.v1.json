@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mrkangi/moonlight-shell-ui/protocol/settings-schema.v1.json",
+  "title": "Moonlight Shell Settings Schema Protocol v1",
+  "type": "object",
+  "required": ["schemaVersion", "platform", "categories"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "platform": { "enum": ["windows", "android", "mock"] },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "icon", "groups"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "icon": {
+            "enum": [
+              "monitor",
+              "volume",
+              "server",
+              "sparkles",
+              "keyboard",
+              "gamepad",
+              "sliders",
+              "info",
+              "shield",
+              "layers"
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "label", "items"],
+              "properties": {
+                "id": { "type": "string" },
+                "label": { "type": "string" },
+                "items": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/settingItem" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dependsOn": {
+      "type": "object",
+      "required": ["key"],
+      "properties": {
+        "key": { "type": "string" },
+        "equals": {},
+        "notEquals": {}
+      }
+    },
+    "selectOption": {
+      "type": "object",
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": ["string", "number", "boolean"] },
+        "label": { "type": "string" }
+      }
+    },
+    "confirmSpec": {
+      "type": "object",
+      "required": ["title", "message", "confirmLabel"],
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "confirmLabel": { "type": "string" },
+        "danger": { "type": "boolean" }
+      }
+    },
+    "settingItem": {
+      "type": "object",
+      "required": ["key", "type", "label"],
+      "properties": {
+        "key": { "type": "string" },
+        "type": {
+          "enum": ["toggle", "select", "slider", "text", "action", "status"]
+        },
+        "label": { "type": "string" },
+        "desc": { "type": "string" },
+        "value": {},
+        "defaultValue": {},
+        "dependsOn": { "$ref": "#/$defs/dependsOn" },
+        "restartRequired": { "type": "boolean" },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/selectOption" }
+        },
+        "presentation": { "enum": ["auto", "segment", "sheet"] },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "scale": { "type": "number" },
+        "unit": { "type": "string" },
+        "placeholder": { "type": "string" },
+        "inputMode": { "enum": ["text", "number", "ip"] },
+        "buttonLabel": { "type": "string" },
+        "actionId": { "type": "string" },
+        "danger": { "type": "boolean" },
+        "confirm": { "$ref": "#/$defs/confirmSpec" },
+        "valueText": { "type": "string" },
+        "tone": { "enum": ["ok", "warn", "muted"] }
+      }
+    }
+  }
+}

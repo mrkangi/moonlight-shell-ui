@@ -6,6 +6,7 @@ import {
   ConfirmModal,
   ContextMenuOverlay,
   InfoModal,
+  PickerModal,
   PinPairModal,
   RenamePcModal,
   StreamSegueOverlay,
@@ -18,10 +19,11 @@ import {
   generatePin,
   getHostsRpc,
   getPlatformCaps,
+  getSettingsSchemaRpc,
+  invokeSettingActionRpc,
   isNativeShell,
   listHostApps,
   loadShellState,
-  openNativeSettings,
   pairHostRpc,
   quitRunningApp,
   quitShell,
@@ -29,27 +31,36 @@ import {
   saveShellState,
   setAppDirectLaunchRpc,
   setAppHiddenRpc,
-  setShellDisplayMode,
+  setSettingRpc,
   startRpcDaemon,
   startStream,
   subscribeRpcEvents,
-  syncPrefsRpc,
   wakeHostRpc,
 } from './lib/bridge';
 import { DEFAULT_PREFS, DEMO_APPS, DEMO_HOSTS } from './lib/mockData';
+import { MOCK_SETTINGS_SCHEMA } from './lib/mockSettingsSchema';
 import { EASE_OUT, VIEW_TRANSITION } from './lib/motion';
+import {
+  applySchemaPatch,
+  flattenSchemaValues,
+  mergeUiSettings,
+  shouldUseSegment,
+  type SelectSettingItem,
+  type SettingItem,
+  type SettingPrimitive,
+  type SettingsSchema,
+} from './lib/settingsProtocol';
 import {
   GLYPHS,
   type AppRecord,
   type HostRecord,
   type PageId,
-  type SettingsCatId,
   type StreamPrefs,
 } from './lib/types';
 import { useGamepad, type PadAction } from './lib/useGamepad';
 import { AppsView, type AppFocusZone } from './views/AppsView';
 import { HostsView, type HostFocusZone } from './views/HostsView';
-import { SETTINGS_CATS, SettingsView, buildSettingsRows } from './views/SettingsView';
+import { SettingsView, getVisibleSettingEntries } from './views/SettingsView';
 
 function useClock(): string {
   const format = () => {
@@ -69,15 +80,17 @@ function readBootQuery() {
   const pageParam = qs.get('page');
   const themeParam = qs.get('theme');
   const glyphParam = qs.get('glyph');
-  const catParam = qs.get('cat') as SettingsCatId | null;
+  const catParam = qs.get('cat');
   const modalParam = qs.get('modal');
+  const searchParam = qs.get('search');
   return {
-    hasPreviewOverride: Boolean(themeParam || glyphParam || pageParam || modalParam),
+    hasPreviewOverride: Boolean(themeParam || glyphParam || pageParam || modalParam || searchParam),
     page: (pageParam === 'apps' || pageParam === 'settings' ? pageParam : 'hosts') as PageId,
     theme: (themeParam === 'light' || themeParam === 'dark' ? themeParam : null) as 'dark' | 'light' | null,
     glyph: (glyphParam === 'ps' || glyphParam === 'xbox' ? glyphParam : null) as 'xbox' | 'ps' | null,
-    cat: catParam && SETTINGS_CATS.some((c) => c.id === catParam) ? catParam : null,
+    cat: catParam,
     modal: modalParam,
+    search: searchParam ?? '',
   };
 }
 
@@ -95,7 +108,6 @@ export default function App() {
     if (boot.glyph) next.glyph = boot.glyph;
     return next;
   });
-  const [moonlightFound, setMoonlightFound] = useState<string | null>(null);
 
   const [page, setPage] = useState<PageId>(boot.page);
   const [direction, setDirection] = useState(1);
@@ -114,9 +126,15 @@ export default function App() {
   const [appIdx, setAppIdx] = useState(0);
   const [appFocus, setAppFocus] = useState<AppFocusZone>('rail');
 
-  const [settingsCat, setSettingsCat] = useState<SettingsCatId>(boot.cat ?? 'basic');
-  const [settingsZone, setSettingsZone] = useState<'cats' | 'rows'>('cats');
+  const [settingsSchema, setSettingsSchema] = useState<SettingsSchema>(() => MOCK_SETTINGS_SCHEMA);
+  const [settingsCat, setSettingsCat] = useState<string>(boot.cat ?? 'basic');
+  const [settingsZone, setSettingsZone] = useState<'cats' | 'search' | 'rows'>('cats');
   const [settingsRowIdx, setSettingsRowIdx] = useState(0);
+  const [settingsSearch, setSettingsSearch] = useState(boot.search);
+  const [pickerState, setPickerState] = useState<{
+    item: SelectSettingItem;
+    activeIndex: number;
+  } | null>(null);
   const [confirmFocusIdx, setConfirmFocusIdx] = useState<0 | 1>(0);
   const [addFocusIdx, setAddFocusIdx] = useState(0);
   const [renameFocusIdx, setRenameFocusIdx] = useState(0);
@@ -214,16 +232,25 @@ export default function App() {
 
       if (isNativeShell()) {
         try {
-          const bin = await startRpcDaemon(mergedPrefs.moonlightPath);
+          await startRpcDaemon(mergedPrefs.moonlightPath);
           if (alive) {
-            setMoonlightFound(bin);
-            const rpcHosts = await getHostsRpc(mergedPrefs.moonlightPath);
-            if (alive) setHosts(rpcHosts);
+            const [rpcHosts, schema] = await Promise.all([
+              getHostsRpc(mergedPrefs.moonlightPath),
+              getSettingsSchemaRpc(mergedPrefs.moonlightPath).catch(() => null),
+            ]);
+            if (alive) {
+              setHosts(rpcHosts);
+              if (schema && schema.categories?.length) {
+                setSettingsSchema(schema);
+                if (!boot.cat || !schema.categories.some((c) => c.id === boot.cat)) {
+                  setSettingsCat(schema.categories[0].id);
+                }
+              }
+            }
           }
         } catch (err) {
-          const fallback = await findMoonlightBinary(mergedPrefs.moonlightPath);
+          await findMoonlightBinary(mergedPrefs.moonlightPath);
           if (alive) {
-            setMoonlightFound(fallback);
             showToast(err instanceof Error ? err.message : String(err));
           }
         }
@@ -335,6 +362,13 @@ export default function App() {
         void getHostsRpc(prefs.moonlightPath).then((list) => setHosts(list)).catch(() => {});
         return;
       }
+      if (ev === 'settingsChanged') {
+        const patch = d.patch as Record<string, SettingPrimitive> | undefined;
+        if (patch && typeof patch === 'object') {
+          setSettingsSchema((prev) => applySchemaPatch(prev, patch));
+        }
+        return;
+      }
       if (ev === 'rpcDisconnected') {
         setSegue(null);
         showToast('Moonlight 内核已退出');
@@ -354,46 +388,145 @@ export default function App() {
     void saveShellState({ hosts, prefs });
   }, [boot.hasPreviewOverride, hosts, prefs, ready]);
 
-  const updatePrefs = useCallback(
-    (patch: Partial<StreamPrefs>) => {
-      setPrefs((prev) => {
-        const next = { ...prev, ...patch };
-        if (patch.shellMode && patch.shellMode !== prev.shellMode) {
-          void setShellDisplayMode(patch.shellMode);
-        }
-        if (isNativeShell()) {
-          void syncPrefsRpc(next, next.moonlightPath).catch(() => {});
-        }
-        return next;
-      });
-    },
-    []
+  const effectiveSchema = useMemo(
+    () => mergeUiSettings(settingsSchema, prefs, connectedName),
+    [connectedName, prefs, settingsSchema]
   );
 
-  const handleResetPrefs = useCallback(() => {
-    setPrefs(DEFAULT_PREFS);
-    showToast('已恢复全部默认设置');
-  }, [showToast]);
+  const schemaValues = useMemo(
+    () => flattenSchemaValues(effectiveSchema),
+    [effectiveSchema]
+  );
 
-  const settingsRows = useMemo(
+  const settingsEntries = useMemo(
     () =>
-      buildSettingsRows(
-        settingsCat,
-        prefs,
-        caps,
-        moonlightFound,
-        connectedName,
-        updatePrefs,
-        handleResetPrefs,
-        () => void openNativeSettings()
-      ),
-    [caps, connectedName, handleResetPrefs, moonlightFound, prefs, settingsCat, updatePrefs]
+      getVisibleSettingEntries(effectiveSchema, settingsCat, settingsSearch, schemaValues),
+    [effectiveSchema, schemaValues, settingsCat, settingsSearch]
   );
 
-  // Reset row focus whenever switching settings category
+  const handleSettingChange = useCallback(
+    async (key: string, value: SettingPrimitive) => {
+      if (key === 'ui.theme') {
+        setPrefs((prev) => ({ ...prev, theme: value === 'light' ? 'light' : 'dark' }));
+        return;
+      }
+      if (key === 'ui.glyph') {
+        setPrefs((prev) => ({ ...prev, glyph: value === 'ps' ? 'ps' : 'xbox' }));
+        return;
+      }
+
+      setSettingsSchema((prev) => applySchemaPatch(prev, { [key]: value }));
+
+      if (key === 'video.resolution' || key === 'list_resolution') {
+        const parts = String(value).split('x').map(Number);
+        if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+          setPrefs((p) => ({ ...p, width: parts[0], height: parts[1] }));
+        }
+      } else if (key === 'video.fps' || key === 'list_fps') {
+        const n = Number(value);
+        if (n > 0) setPrefs((p) => ({ ...p, fps: n }));
+      } else if (key === 'video.hdr' || key === 'checkbox_enable_hdr') {
+        setPrefs((p) => ({ ...p, hdr: Boolean(value) }));
+      } else if (key === 'video.codec' || key === 'video_format') {
+        const s = String(value);
+        const mapped =
+          s === 'neverh265' ? 'H.264' : s === 'forceh265' ? 'HEVC' : s === 'forceav1' ? 'AV1' : s;
+        if (mapped === 'auto' || mapped === 'H.264' || mapped === 'HEVC' || mapped === 'AV1') {
+          setPrefs((p) => ({ ...p, videoCodec: mapped }));
+        }
+      } else if (key === 'gamepad.swapFaceButtons' || key === 'checkbox_flip_face_buttons') {
+        setPrefs((p) => ({ ...p, swapFaceButtons: Boolean(value) }));
+      } else if (key === 'host.enableMdns') {
+        setPrefs((p) => ({ ...p, enableMdns: Boolean(value) }));
+      } else if (key === 'shell.displayMode') {
+        const s = String(value);
+        if (s === 'fullscreen' || s === 'borderless' || s === 'windowed') {
+          setPrefs((p) => ({ ...p, shellMode: s }));
+        }
+      } else if (key === 'shell.moonlightPath') {
+        setPrefs((p) => ({ ...p, moonlightPath: String(value) }));
+      } else if (key === 'video.bitrateKbps' || key === 'seekbar_bitrate_kbps') {
+        const n = Number(value);
+        if (!Number.isNaN(n) && n >= 0) setPrefs((p) => ({ ...p, bitrateKbps: n }));
+      }
+
+      try {
+        const res = await setSettingRpc(key, value, prefs.moonlightPath);
+        if (!res.ok) {
+          showToast(res.error || '设置保存失败');
+          return;
+        }
+        if (res.patch || res.schemaUpdates) {
+          setSettingsSchema((prev) => applySchemaPatch(prev, res.patch, res.schemaUpdates));
+        }
+        if (res.toast) {
+          showToast(res.toast);
+        } else if (res.restartRequired) {
+          showToast('已保存，重启后生效');
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [prefs.moonlightPath, showToast]
+  );
+
+  const runSettingAction = useCallback(
+    async (actionId: string) => {
+      try {
+        const res = await invokeSettingActionRpc(actionId, prefs.moonlightPath);
+        if (res.toast) showToast(res.toast);
+        if (res.error) showToast(res.error);
+        if (actionId === 'resetDefaults') {
+          setPrefs(DEFAULT_PREFS);
+          if (isNativeShell()) {
+            const refreshed = await getSettingsSchemaRpc(prefs.moonlightPath).catch(() => null);
+            if (refreshed) setSettingsSchema(refreshed);
+          } else {
+            setSettingsSchema(MOCK_SETTINGS_SCHEMA);
+          }
+          showToast(res.toast || '已恢复全部默认设置');
+        } else if (res.patch || res.schemaUpdates) {
+          setSettingsSchema((prev) => applySchemaPatch(prev, res.patch, res.schemaUpdates));
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [prefs.moonlightPath, showToast]
+  );
+
+  const handleTriggerSettingAction = useCallback(
+    (item: SettingItem) => {
+      if (item.type !== 'action') return;
+      if (item.confirm) {
+        setConfirmModal({
+          title: item.confirm.title,
+          message: item.confirm.message,
+          confirmLabel: item.confirm.confirmLabel,
+          onConfirm: () => {
+            setConfirmModal(null);
+            void runSettingAction(item.actionId);
+          },
+        });
+        return;
+      }
+      void runSettingAction(item.actionId);
+    },
+    [runSettingAction]
+  );
+
+  const handleOpenPicker = useCallback((item: SelectSettingItem) => {
+    const idx = Math.max(
+      0,
+      item.options.findIndex((o) => o.value === item.value)
+    );
+    setPickerState({ item, activeIndex: idx });
+  }, []);
+
   useEffect(() => {
     setSettingsRowIdx(0);
-  }, [settingsCat]);
+  }, [settingsCat, settingsSearch]);
 
   // Keep host cursor in bounds when hosts change (mDNS discovery / deletion)
   useEffect(() => {
@@ -752,6 +885,10 @@ export default function App() {
       setCtxMenu(null);
       return;
     }
+    if (pickerState) {
+      setPickerState(null);
+      return;
+    }
     if (confirmModal) {
       setConfirmModal(null);
       return;
@@ -776,7 +913,13 @@ export default function App() {
       setSegue(null);
       return;
     }
-    if (page === 'settings' && settingsZone === 'rows') {
+    if (page === 'settings' && settingsSearch.trim().length > 0) {
+      setSettingsSearch('');
+      setSettingsZone('cats');
+      return;
+    }
+    if (page === 'settings' && settingsZone !== 'cats') {
+      if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
       setSettingsZone('cats');
       return;
     }
@@ -795,7 +938,7 @@ export default function App() {
     } else if (caps.kind === 'android') {
       void quitShell();
     }
-  }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, renameTarget, segue, settingsZone]);
+  }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, pickerState, renameTarget, segue, settingsSearch, settingsZone]);
 
   const openSettings = useCallback(() => {
     if (page === 'settings') return;
@@ -859,6 +1002,26 @@ export default function App() {
       }
       if (pairState) {
         if (action === 'confirm') setPairState(null);
+        return;
+      }
+      if (pickerState) {
+        const len = pickerState.item.options.length;
+        if (action === 'up') {
+          setPickerState({
+            ...pickerState,
+            activeIndex: (pickerState.activeIndex - 1 + len) % len,
+          });
+        } else if (action === 'down') {
+          setPickerState({
+            ...pickerState,
+            activeIndex: (pickerState.activeIndex + 1) % len,
+          });
+        } else if (action === 'confirm') {
+          const opt = pickerState.item.options[pickerState.activeIndex];
+          const key = pickerState.item.key;
+          setPickerState(null);
+          if (opt) void handleSettingChange(key, opt.value);
+        }
         return;
       }
       if (confirmModal) {
@@ -996,69 +1159,101 @@ export default function App() {
       }
 
       if (page === 'settings') {
-        const curIdx = SETTINGS_CATS.findIndex((c) => c.id === settingsCat);
-        if (action === 'lb') {
-          setSettingsCat(SETTINGS_CATS[(curIdx - 1 + SETTINGS_CATS.length) % SETTINGS_CATS.length].id);
+        const cats = effectiveSchema.categories;
+        const curIdx = Math.max(0, cats.findIndex((c) => c.id === settingsCat));
+        if (action === 'lb' && cats.length > 0) {
+          setSettingsSearch('');
+          setSettingsCat(cats[(curIdx - 1 + cats.length) % cats.length].id);
           return;
         }
-        if (action === 'rb') {
-          setSettingsCat(SETTINGS_CATS[(curIdx + 1) % SETTINGS_CATS.length].id);
+        if (action === 'rb' && cats.length > 0) {
+          setSettingsSearch('');
+          setSettingsCat(cats[(curIdx + 1) % cats.length].id);
+          return;
+        }
+        if (action === 'options' || action === 'menu') {
+          setSettingsZone('search');
+          document.getElementById('setting-search-input')?.focus();
+          return;
+        }
+
+        if (settingsZone === 'search') {
+          if (action === 'down' || action === 'confirm') {
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            if (settingsEntries.length > 0) {
+              setSettingsZone('rows');
+              setSettingsRowIdx(0);
+            }
+          } else if (action === 'left') {
+            if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+            setSettingsZone('cats');
+          }
           return;
         }
 
         if (settingsZone === 'cats') {
-          if (action === 'up') {
-            setSettingsCat(SETTINGS_CATS[(curIdx - 1 + SETTINGS_CATS.length) % SETTINGS_CATS.length].id);
-          } else if (action === 'down') {
-            setSettingsCat(SETTINGS_CATS[(curIdx + 1) % SETTINGS_CATS.length].id);
+          if (action === 'up' && cats.length > 0) {
+            setSettingsCat(cats[(curIdx - 1 + cats.length) % cats.length].id);
+          } else if (action === 'down' && cats.length > 0) {
+            setSettingsCat(cats[(curIdx + 1) % cats.length].id);
           } else if (action === 'right' || action === 'confirm') {
-            if (settingsRows.length > 0) {
+            if (settingsEntries.length > 0) {
               setSettingsZone('rows');
               setSettingsRowIdx(0);
+            } else {
+              setSettingsZone('search');
             }
           }
           return;
         }
 
-        // Inside right-hand settings rows
-        const row = settingsRows[settingsRowIdx];
-        if (!row) {
+        const entry = settingsEntries[settingsRowIdx];
+        if (!entry) {
           setSettingsZone('cats');
           return;
         }
+        const { item, enabled } = entry;
         if (action === 'up') {
           if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-          setSettingsRowIdx((i) => Math.max(0, i - 1));
+          if (settingsRowIdx === 0) setSettingsZone('search');
+          else setSettingsRowIdx((i) => Math.max(0, i - 1));
         } else if (action === 'down') {
           if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-          setSettingsRowIdx((i) => Math.min(settingsRows.length - 1, i + 1));
+          setSettingsRowIdx((i) => Math.min(settingsEntries.length - 1, i + 1));
         } else if (action === 'left') {
-          if (row.kind === 'segment') {
-            const oi = row.options.findIndex((o) => o.value === row.value);
-            if (oi > 0) row.onSelect(row.options[oi - 1].value);
+          if (enabled && item.type === 'select' && shouldUseSegment(item)) {
+            const oi = item.options.findIndex((o) => o.value === item.value);
+            if (oi > 0) void handleSettingChange(item.key, item.options[oi - 1].value);
             else setSettingsZone('cats');
-          } else if (row.kind === 'slider') {
-            row.onChange(Math.max(row.min, row.value - row.step));
+          } else if (enabled && item.type === 'slider') {
+            void handleSettingChange(item.key, Math.max(item.min, item.value - item.step));
           } else {
             setSettingsZone('cats');
           }
         } else if (action === 'right') {
-          if (row.kind === 'segment') {
-            const oi = row.options.findIndex((o) => o.value === row.value);
-            if (oi >= 0 && oi < row.options.length - 1) row.onSelect(row.options[oi + 1].value);
-          } else if (row.kind === 'slider') {
-            row.onChange(Math.min(row.max, row.value + row.step));
+          if (enabled && item.type === 'select' && shouldUseSegment(item)) {
+            const oi = item.options.findIndex((o) => o.value === item.value);
+            if (oi >= 0 && oi < item.options.length - 1) {
+              void handleSettingChange(item.key, item.options[oi + 1].value);
+            }
+          } else if (enabled && item.type === 'slider') {
+            void handleSettingChange(item.key, Math.min(item.max, item.value + item.step));
           }
-        } else if (action === 'confirm') {
-          if (row.kind === 'switch') {
-            row.onToggle(!row.value);
-          } else if (row.kind === 'segment') {
-            const oi = row.options.findIndex((o) => o.value === row.value);
-            row.onSelect(row.options[(oi + 1) % row.options.length].value);
-          } else if (row.kind === 'button') {
-            row.onPress();
-          } else if (row.kind === 'input') {
-            const el = document.getElementById(`setting-input-${row.id}`);
+        } else if (action === 'confirm' && enabled) {
+          if (item.type === 'toggle') {
+            void handleSettingChange(item.key, !item.value);
+          } else if (item.type === 'select') {
+            if (shouldUseSegment(item)) {
+              const oi = item.options.findIndex((o) => o.value === item.value);
+              const nextOpt = item.options[(oi + 1) % item.options.length];
+              if (nextOpt) void handleSettingChange(item.key, nextOpt.value);
+            } else {
+              handleOpenPicker(item);
+            }
+          } else if (item.type === 'action') {
+            handleTriggerSettingAction(item);
+          } else if (item.type === 'text') {
+            const el = document.getElementById(`setting-input-${item.key}`);
             if (el instanceof HTMLInputElement) el.focus();
           }
         }
@@ -1073,10 +1268,14 @@ export default function App() {
       confirmFocusIdx,
       confirmModal,
       ctxMenu,
+      effectiveSchema.categories,
       goBack,
       handleEnterHost,
       handleLaunchApp,
+      handleOpenPicker,
       handleQuitApp,
+      handleSettingChange,
+      handleTriggerSettingAction,
       hostFocus,
       hostIdx,
       hosts,
@@ -1086,13 +1285,14 @@ export default function App() {
       openSettings,
       page,
       pairState,
+      pickerState,
       renameFocusIdx,
       renameTarget,
       segue,
       selectedApp,
       settingsCat,
+      settingsEntries,
       settingsRowIdx,
-      settingsRows,
       settingsZone,
     ]
   );
@@ -1108,7 +1308,18 @@ export default function App() {
         if (e.key === 'Escape') {
           e.preventDefault();
           target.blur();
-          if (addOpen || renameTarget) goBack();
+          if (target.id === 'setting-search-input' && settingsSearch) {
+            setSettingsSearch('');
+          } else if (addOpen || renameTarget) {
+            goBack();
+          }
+        } else if (e.key === 'ArrowDown' && target.id === 'setting-search-input') {
+          e.preventDefault();
+          target.blur();
+          if (settingsEntries.length > 0) {
+            setSettingsZone('rows');
+            setSettingsRowIdx(0);
+          }
         }
         return;
       }
@@ -1141,7 +1352,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addOpen, goBack, handleNavAction, renameTarget]);
+  }, [addOpen, goBack, handleNavAction, renameTarget, settingsEntries.length, settingsSearch]);
 
   const g = GLYPHS[prefs.glyph];
 
@@ -1301,10 +1512,14 @@ export default function App() {
                 )}
                 {page === 'settings' && (
                   <SettingsView
+                    schema={effectiveSchema}
                     activeCat={settingsCat}
                     focusZone={settingsZone}
                     focusedRowIdx={settingsRowIdx}
-                    rows={settingsRows}
+                    entries={settingsEntries}
+                    searchQuery={settingsSearch}
+                    onSearchChange={(q) => setSettingsSearch(q)}
+                    onFocusSearch={() => setSettingsZone('search')}
                     onSelectCat={(cat) => {
                       setSettingsCat(cat);
                       setSettingsZone('cats');
@@ -1313,6 +1528,9 @@ export default function App() {
                       setSettingsZone('rows');
                       setSettingsRowIdx(idx);
                     }}
+                    onSetValue={(k, v) => void handleSettingChange(k, v)}
+                    onOpenPicker={handleOpenPicker}
+                    onTriggerAction={handleTriggerSettingAction}
                   />
                 )}
               </motion.div>
@@ -1367,14 +1585,22 @@ export default function App() {
             {page === 'settings' && settingsZone === 'cats' && (
               <>
                 <span className="h"><span className="k">{g.a}</span>进入分类</span>
+                <span className="h"><span className="k">{g.y}</span>搜索</span>
                 <span className="h"><span className="kp">LB / RB</span>切换分类</span>
-                <span className="h"><span className="k">{g.b}</span>返回并保存</span>
+                <span className="h"><span className="k">{g.b}</span>返回</span>
+              </>
+            )}
+            {page === 'settings' && settingsZone === 'search' && (
+              <>
+                <span className="h"><span className="k">{g.a}</span>进入结果</span>
+                <span className="h"><span className="k">{g.b}</span>清空并返回</span>
               </>
             )}
             {page === 'settings' && settingsZone === 'rows' && (
               <>
-                <span className="h"><span className="k">{g.a}</span>切换</span>
+                <span className="h"><span className="k">{g.a}</span>切换 / 选择</span>
                 <span className="h"><span className="kp">← / →</span>调整</span>
+                <span className="h"><span className="k">{g.y}</span>搜索</span>
                 <span className="h"><span className="k">{g.b}</span>返回分类</span>
               </>
             )}
@@ -1443,6 +1669,25 @@ export default function App() {
           focusIndex={confirmFocusIdx}
           onCancel={() => setConfirmModal(null)}
           onConfirm={() => confirmModal?.onConfirm()}
+        />
+
+        <PickerModal
+          open={Boolean(pickerState)}
+          title={pickerState?.item.label ?? ''}
+          desc={pickerState?.item.desc}
+          options={pickerState?.item.options ?? []}
+          value={pickerState?.item.value ?? ''}
+          activeIndex={pickerState?.activeIndex ?? 0}
+          onHoverIndex={(idx) =>
+            setPickerState((prev) => (prev ? { ...prev, activeIndex: idx } : null))
+          }
+          onSelect={(val) => {
+            if (!pickerState) return;
+            const key = pickerState.item.key;
+            setPickerState(null);
+            void handleSettingChange(key, val);
+          }}
+          onClose={() => setPickerState(null)}
         />
 
         <ContextMenuOverlay
