@@ -2,6 +2,7 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body, #root {
@@ -14,6 +15,7 @@ html, body, #root {
   color: var(--ink);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 button, input {
@@ -27,8 +29,31 @@ button {
   cursor: pointer;
 }
 
-button:focus-visible, input:focus-visible {
+button, a, [role="button"], .srow, .host-tile, .app-slot, .cat, .osk-key, .picker-opt, .ctx-item {
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+button:focus,
+button:focus-visible,
+input:focus,
+input:focus-visible,
+[role="button"]:focus,
+[role="button"]:focus-visible {
   outline: none;
+}
+
+.btn:active,
+.icon-btn:active,
+.back-btn:active,
+.cat:active,
+.picker-opt:active,
+.ctx-item:active,
+.osk-key:active,
+.btn-filter-host:active,
+.btn-reset-host:active,
+.override-badge:active {
+  opacity: 0.8;
 }
 
 .shell {
