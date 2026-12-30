@@ -102,6 +102,28 @@ export const GLYPHS: Record<'xbox' | 'ps', GamepadGlyphs> = {
   ps: { a: '×', b: '○', x: '□', y: '△' },
 };
 
+export interface PsWakeEntry {
+  registered: boolean;
+  host: string;
+  nickname: string;
+  mac: string;
+  registeredAt: number;
+  state?: 'awake' | 'standby' | 'unknown';
+  runningAppName?: string;
+}
+
+export interface PsWakeDdpHost {
+  ip: string;
+  statusCode: number | null;
+  statusReason: string;
+  state: 'awake' | 'standby' | 'unknown';
+  hostId?: string | null;
+  hostName?: string | null;
+  hostType?: string | null;
+  systemVersion?: string | null;
+  runningAppName?: string | null;
+}
+
 export interface PlatformCapabilities {
   kind: 'tauri' | 'android' | 'mock';
   isNative: boolean;
@@ -111,6 +133,7 @@ export interface PlatformCapabilities {
   supportsVirtualDisplay: boolean;
   supportsNativeSettings: boolean;
   supportsWake: boolean;
+  supportsPsWake: boolean;
   supportsRename: boolean;
   supportsAppHiddenToggle: boolean;
   supportsAppDirectLaunch: boolean;

@@ -1,7 +1,7 @@
 import { DEFAULT_PREFS } from '../mockData';
 import type { PlatformAdapter, RpcEventMessage } from '../platform';
 import type { SetSettingResult, SettingPrimitive, SettingsSchema } from '../settingsProtocol';
-import type { AppRecord, HostRecord, ShellState, StreamPrefs } from '../types';
+import type { AppRecord, HostRecord, PsWakeDdpHost, PsWakeEntry, ShellState, StreamPrefs } from '../types';
 
 interface NativeAndroidBridge {
   invoke(callId: number, method: string, paramsJson: string): void;
@@ -89,6 +89,7 @@ export const androidAdapter: PlatformAdapter = {
     supportsVirtualDisplay: true,
     supportsNativeSettings: true,
     supportsWake: true,
+    supportsPsWake: true,
     supportsRename: false,
     supportsAppHiddenToggle: false,
     supportsAppDirectLaunch: false,
@@ -229,5 +230,48 @@ export const androidAdapter: PlatformAdapter = {
       useVirtualDisplay: Boolean(prefs.useVirtualDisplay),
       prefs: { ...prefs },
     });
+  },
+
+  psWakeList() {
+    return callNative<Record<string, PsWakeEntry>>('psWakeList');
+  },
+
+  psWakeSearch(host, timeoutMs, ps4) {
+    return callNative<PsWakeDdpHost[]>('psWakeSearch', {
+      host: host ?? '',
+      timeoutMs: timeoutMs ?? 1500,
+      ps4: Boolean(ps4),
+    });
+  },
+
+  psWakeRegister(hostId, host, pin, accountId, isUserId) {
+    return callNative<PsWakeEntry>('psWakeRegister', {
+      hostId,
+      host,
+      pin,
+      accountId,
+      isUserId: Boolean(isUserId),
+    });
+  },
+
+  psWakeImportKey(hostId, host, registKeyHex, nickname) {
+    return callNative<PsWakeEntry>('psWakeImportKey', {
+      hostId,
+      host,
+      registKeyHex,
+      nickname: nickname ?? '',
+    });
+  },
+
+  psWakeWakeup(hostId, host, ps4) {
+    return callNative<{ ok: boolean; target?: string }>('psWakeWakeup', {
+      hostId,
+      host: host ?? '',
+      ps4: Boolean(ps4),
+    });
+  },
+
+  async psWakeRemove(hostId) {
+    await callNative('psWakeRemove', { hostId });
   },
 };

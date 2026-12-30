@@ -1,7 +1,7 @@
 import { DEFAULT_PREFS } from '../mockData';
 import type { PlatformAdapter, RpcEventMessage } from '../platform';
 import type { SetSettingResult, SettingPrimitive, SettingsSchema } from '../settingsProtocol';
-import type { AppRecord, HostRecord, ShellState, StreamPrefs } from '../types';
+import type { AppRecord, HostRecord, PsWakeDdpHost, PsWakeEntry, ShellState, StreamPrefs } from '../types';
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
@@ -30,6 +30,7 @@ export const tauriAdapter: PlatformAdapter = {
     supportsVirtualDisplay: false,
     supportsNativeSettings: false,
     supportsWake: true,
+    supportsPsWake: true,
     supportsRename: true,
     supportsAppHiddenToggle: true,
     supportsAppDirectLaunch: true,
@@ -182,5 +183,48 @@ export const tauriAdapter: PlatformAdapter = {
       { uuid: host.uuid ?? host.id, appId: app.id },
       prefs.moonlightPath
     );
+  },
+
+  psWakeList() {
+    return invoke<Record<string, PsWakeEntry>>('ps_wake_list');
+  },
+
+  psWakeSearch(host, timeoutMs, ps4) {
+    return invoke<PsWakeDdpHost[]>('ps_wake_search', {
+      host: host ?? null,
+      timeoutMs: timeoutMs ?? 1500,
+      ps4: Boolean(ps4),
+    });
+  },
+
+  psWakeRegister(hostId, host, pin, accountId, isUserId) {
+    return invoke<PsWakeEntry>('ps_wake_register', {
+      hostId,
+      host,
+      pin,
+      accountId,
+      isUserId: Boolean(isUserId),
+    });
+  },
+
+  psWakeImportKey(hostId, host, registKeyHex, nickname) {
+    return invoke<PsWakeEntry>('ps_wake_import_key', {
+      hostId,
+      host,
+      registKeyHex,
+      nickname: nickname ?? null,
+    });
+  },
+
+  psWakeWakeup(hostId, host, ps4) {
+    return invoke<{ ok: boolean; target?: string }>('ps_wake_wakeup', {
+      hostId,
+      host: host ?? null,
+      ps4: Boolean(ps4),
+    });
+  },
+
+  async psWakeRemove(hostId) {
+    await invoke('ps_wake_remove', { hostId });
   },
 };

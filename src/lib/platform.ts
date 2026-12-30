@@ -10,6 +10,8 @@ import type {
   AppRecord,
   HostRecord,
   PlatformCapabilities,
+  PsWakeDdpHost,
+  PsWakeEntry,
   ShellState,
   StreamPrefs,
 } from './types';
@@ -65,6 +67,23 @@ export interface PlatformAdapter {
     hostId?: string
   ): Promise<SetSettingResult>;
   startStream(host: HostRecord, app: AppRecord, prefs: StreamPrefs): Promise<void>;
+  psWakeList(): Promise<Record<string, PsWakeEntry>>;
+  psWakeSearch(host?: string, timeoutMs?: number, ps4?: boolean): Promise<PsWakeDdpHost[]>;
+  psWakeRegister(
+    hostId: string,
+    host: string,
+    pin: string,
+    accountId: string,
+    isUserId?: boolean
+  ): Promise<PsWakeEntry>;
+  psWakeImportKey(
+    hostId: string,
+    host: string,
+    registKeyHex: string,
+    nickname?: string
+  ): Promise<PsWakeEntry>;
+  psWakeWakeup(hostId: string, host?: string, ps4?: boolean): Promise<{ ok: boolean; target?: string }>;
+  psWakeRemove(hostId: string): Promise<void>;
 }
 
 let cachedAdapter: PlatformAdapter | null = null;

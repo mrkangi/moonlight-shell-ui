@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mrkangi/moonlight-shell-ui/protocol/settings-schema.v2.json",
+  "title": "Unified Streaming & Launcher Shell Settings Schema Protocol v2",
+  "description": "4D-addressed settings schema: (owner, scope, targetId, key). Owner isolates settings across shell, providers, and wake adapters so semantic keys never leak UI widget names or collide.",
+  "type": "object",
+  "required": ["schemaVersion", "platform", "scope", "categories"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "platform": { "enum": ["windows", "android", "mock"] },
+    "scope": { "$ref": "#/$defs/settingScope" },
+    "targetId": { "type": "string" },
+    "summaryChips": {
+      "type": "array",
+      "description": "Pre-formatted concise summary tokens (e.g. ['1080p', '120 FPS', '45 Mbps', 'HEVC']) so UI never hardcodes setting keys.",
+      "items": { "type": "string" }
+    },
+    "categories": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/settingCategory" }
+    }
+  },
+  "$defs": {
+    "settingOwner": {
+      "type": "string",
+      "pattern": "^(shell|provider:[a-z0-9-]+|wake:[a-z0-9-]+)$",
+      "examples": ["shell", "provider:local", "provider:gamestream", "wake:ps-ddp"]
+    },
+    "settingScope": {
+      "enum": ["global", "source", "endpoint", "entry"]
+    },
+    "dependsOn": {
+      "type": "object",
+      "required": ["key"],
+      "properties": {
+        "owner": { "$ref": "#/$defs/settingOwner" },
+        "key": { "type": "string" },
+        "equals": {},
+        "notEquals": {}
+      }
+    },
+    "selectOption": {
+      "type": "object",
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": ["string", "number", "boolean"] },
+        "label": { "type": "string" }
+      }
+    },
+    "confirmSpec": {
+      "type": "object",
+      "required": ["title", "message", "confirmLabel"],
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "confirmLabel": { "type": "string" },
+        "danger": { "type": "boolean" }
+      }
+    },
+    "settingCategory": {
+      "type": "object",
+      "required": ["id", "label", "icon", "groups"],
+      "properties": {
+        "id": { "type": "string" },
+        "owner": { "$ref": "#/$defs/settingOwner" },
+        "label": { "type": "string" },
+        "icon": {
+          "enum": [
+            "monitor",
+            "volume",
+            "server",
+            "sparkles",
+            "keyboard",
+            "gamepad",
+            "sliders",
+            "info",
+            "shield",
+            "layers",
+            "power",
+            "grid"
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/settingGroup" }
+        }
+      }
+    },
+    "settingGroup": {
+      "type": "object",
+      "required": ["id", "label", "items"],
+      "properties": {
+        "id": { "type": "string" },
+        "owner": { "$ref": "#/$defs/settingOwner" },
+        "label": { "type": "string" },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/settingItem" }
+        }
+      }
+    },
+    "settingItem": {
+      "type": "object",
+      "required": ["owner", "key", "type", "label"],
+      "properties": {
+        "owner": { "$ref": "#/$defs/settingOwner" },
+        "key": {
+          "type": "string",
+          "description": "Canonical semantic key (e.g. 'video.resolution', 'video.bitrateKbps', 'discovery.steam'). Must not leak UI widget names."
+        },
+        "type": {
+          "enum": ["toggle", "select", "slider", "text", "action", "status"]
+        },
+        "label": { "type": "string" },
+        "desc": { "type": "string" },
+        "value": {},
+        "defaultValue": {
+          "description": "Value inherited from the parent scope (e.g. global when viewing an endpoint)."
+        },
+        "allowedScopes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/settingScope" }
+        },
+        "effectiveScope": { "$ref": "#/$defs/settingScope" },
+        "overridden": { "type": "boolean" },
+        "dependsOn": { "$ref": "#/$defs/dependsOn" },
+        "restartRequired": { "type": "boolean" },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/selectOption" }
+        },
+        "presentation": { "enum": ["auto", "segment", "sheet"] },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "scale": { "type": "number" },
+        "unit": { "type": "string" },
+        "placeholder": { "type": "string" },
+        "inputMode": { "enum": ["text", "number", "ip"] },
+        "buttonLabel": { "type": "string" },
+        "actionId": { "type": "string" },
+        "danger": { "type": "boolean" },
+        "confirm": { "$ref": "#/$defs/confirmSpec" },
+        "valueText": { "type": "string" },
+        "tone": { "enum": ["ok", "warn", "muted"] }
+      }
+    }
+  }
+}

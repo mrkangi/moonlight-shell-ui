@@ -8,6 +8,7 @@ import {
   InfoModal,
   PickerModal,
   PinPairModal,
+  PsWakeModal,
   RenamePcModal,
   StreamSegueOverlay,
   type ContextMenuItem,
@@ -31,6 +32,12 @@ import {
   listHostApps,
   loadShellState,
   pairHostRpc,
+  psWakeImportKeyRpc,
+  psWakeListRpc,
+  psWakeRegisterRpc,
+  psWakeRemoveRpc,
+  psWakeSearchRpc,
+  psWakeWakeupRpc,
   quitRunningApp,
   quitShell,
   renameHostRpc,
@@ -65,6 +72,7 @@ import {
   type AppRecord,
   type HostRecord,
   type PageId,
+  type PsWakeEntry,
   type StreamPrefs,
 } from './lib/types';
 import { useGamepad, type PadAction } from './lib/useGamepad';
@@ -184,6 +192,10 @@ export default function App() {
     boot.modal === 'pair' ? { host: DEMO_HOSTS[1], pin: '4821', error: null } : null
   );
   const [renameTarget, setRenameTarget] = useState<HostRecord | null>(null);
+  const [psWakeMap, setPsWakeMap] = useState<Record<string, PsWakeEntry>>({});
+  const [psWakeTarget, setPsWakeTarget] = useState<HostRecord | null>(() =>
+    boot.modal === 'pswake' ? DEMO_HOSTS[0] : null
+  );
   const [infoModal, setInfoModal] = useState<{
     kicker: string;
     title: string;
@@ -270,16 +282,39 @@ export default function App() {
         try {
           await startRpcDaemon(mergedPrefs.moonlightPath);
           if (alive) {
-            const [rpcHosts, schema] = await Promise.all([
+            const [rpcHosts, schema, wakeEntries] = await Promise.all([
               getHostsRpc(mergedPrefs.moonlightPath),
               getSettingsSchemaRpc(mergedPrefs.moonlightPath).catch(() => null),
+              psWakeListRpc().catch(() => ({} as Record<string, PsWakeEntry>)),
             ]);
             if (alive) {
               setHosts(rpcHosts);
+              setPsWakeMap(wakeEntries);
               if (schema && schema.categories?.length) {
                 setSettingsSchema(schema);
                 if (!boot.cat || !schema.categories.some((c) => c.id === boot.cat)) {
                   setSettingsCat(schema.categories[0].id);
+                }
+              }
+              // Non-blocking DDP probe for offline PS5-bound hosts
+              for (const h of rpcHosts) {
+                const hid = h.uuid ?? h.id;
+                const entry = wakeEntries[hid];
+                if (entry?.registered && !h.online) {
+                  void psWakeSearchRpc(entry.host || h.address, 1200)
+                    .then((found) => {
+                      if (!alive || !found.length) return;
+                      setPsWakeMap((prev) => ({
+                        ...prev,
+                        [hid]: {
+                          ...prev[hid],
+                          state: found[0].state,
+                          nickname: found[0].hostName || prev[hid]?.nickname || '',
+                          runningAppName: found[0].runningAppName || undefined,
+                        },
+                      }));
+                    })
+                    .catch(() => {});
                 }
               }
             }
@@ -290,6 +325,9 @@ export default function App() {
             showToast(err instanceof Error ? err.message : String(err));
           }
         }
+      } else {
+        const wakeEntries = await psWakeListRpc().catch(() => ({} as Record<string, PsWakeEntry>));
+        if (alive) setPsWakeMap(wakeEntries);
       }
 
       setReady(true);
@@ -780,8 +818,78 @@ export default function App() {
     [prefs.moonlightPath, showToast]
   );
 
+  const probePsWakeHost = useCallback(
+    async (host: HostRecord, ipOverride?: string) => {
+      const hid = host.uuid ?? host.id;
+      const targetIp = ipOverride || psWakeMap[hid]?.host || host.address;
+      try {
+        const found = await psWakeSearchRpc(targetIp, 1600);
+        if (!found.length) {
+          showToast('未探测到 PS5 响应（请检查 IP / 待机设置）');
+          setPsWakeMap((prev) =>
+            prev[hid] ? { ...prev, [hid]: { ...prev[hid], state: 'unknown' } } : prev
+          );
+          return;
+        }
+        const hit = found[0];
+        setPsWakeMap((prev) =>
+          prev[hid]
+            ? {
+                ...prev,
+                [hid]: {
+                  ...prev[hid],
+                  state: hit.state,
+                  nickname: hit.hostName || prev[hid].nickname,
+                  runningAppName: hit.runningAppName || undefined,
+                },
+              }
+            : prev
+        );
+        showToast(
+          hit.state === 'awake'
+            ? `PS5 已开机 (${hit.ip})`
+            : hit.state === 'standby'
+              ? `PS5 待机中，可唤醒 (${hit.ip})`
+              : `PS5 状态：${hit.statusReason || hit.state}`
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [psWakeMap, showToast]
+  );
+
+  const handlePsWakeup = useCallback(
+    async (host: HostRecord, ipOverride?: string) => {
+      const hid = host.uuid ?? host.id;
+      const targetIp = ipOverride || psWakeMap[hid]?.host || host.address;
+      try {
+        await psWakeWakeupRpc(hid, targetIp);
+        showToast(`已向 ${host.name} 发送 PS5 唤醒指令`);
+        for (let i = 0; i < 8; i++) {
+          await new Promise((r) => window.setTimeout(r, 2000));
+          const found = await psWakeSearchRpc(targetIp, 1000).catch(() => []);
+          if (found.length) {
+            setPsWakeMap((prev) =>
+              prev[hid] ? { ...prev, [hid]: { ...prev[hid], state: found[0].state } } : prev
+            );
+            if (found[0].state === 'awake') {
+              showToast(`${host.name} 已唤醒上线`);
+              break;
+            }
+          }
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [psWakeMap, showToast]
+  );
+
   const openHostOptions = useCallback(
     (host: HostRecord, anchor: { x: number; y: number }) => {
+      const hid = host.uuid ?? host.id;
+      const psEntry = psWakeMap[hid];
       const items: ContextMenuItem[] = [];
       if (host.online && host.paired) {
         items.push({
@@ -790,7 +898,13 @@ export default function App() {
           onSelect: () => void openAppsForHost(host),
         });
       }
-      if (!host.online && host.wakeable) {
+      if (!host.online && psEntry?.registered) {
+        items.push({
+          id: 'psWake',
+          label: '唤醒 PS5',
+          onSelect: () => void handlePsWakeup(host),
+        });
+      } else if (!host.online && host.wakeable) {
         items.push({
           id: 'wake',
           label: '唤醒主机',
@@ -823,6 +937,20 @@ export default function App() {
           });
         },
       });
+      if (caps.supportsPsWake) {
+        if (psEntry?.registered) {
+          items.push({
+            id: 'psProbe',
+            label: '探测 PS5 状态',
+            onSelect: () => void probePsWakeHost(host),
+          });
+        }
+        items.push({
+          id: 'psWakeManage',
+          label: psEntry?.registered ? '管理 PS5 唤醒' : '绑定 PS5 唤醒',
+          onSelect: () => setPsWakeTarget(host),
+        });
+      }
       items.push({
         id: 'hostSettings',
         label: '主机设置',
@@ -861,8 +989,15 @@ export default function App() {
             message: '仅从当前启动器列表中移除，不会影响电脑上的 Sunshine 配置。',
             confirmLabel: '删除',
             onConfirm: () => {
-              void deleteHostRpc(host.uuid ?? host.id, prefs.moonlightPath);
+              const delId = host.uuid ?? host.id;
+              void deleteHostRpc(delId, prefs.moonlightPath);
               setHosts((prev) => prev.filter((h) => h.id !== host.id));
+              setPsWakeMap((prev) => {
+                if (!(delId in prev)) return prev;
+                const copy = { ...prev };
+                delete copy[delId];
+                return copy;
+              });
               setHostIdx((prev) => Math.max(0, prev - 1));
               setConfirmModal(null);
               showToast(`已删除 ${host.name}`);
@@ -877,7 +1012,7 @@ export default function App() {
         activeIndex: 0,
       });
     },
-    [openAppsForHost, prefs.moonlightPath, showToast]
+    [caps.supportsPsWake, caps.supportsRename, handlePsWakeup, openAppsForHost, prefs.moonlightPath, probePsWakeHost, psWakeMap, showToast]
   );
 
   const openAppOptions = useCallback(
@@ -942,7 +1077,10 @@ export default function App() {
   const handleEnterHost = useCallback(
     async (host: HostRecord) => {
       if (!host.online) {
-        if (host.wakeable) {
+        const hid = host.uuid ?? host.id;
+        if (psWakeMap[hid]?.registered) {
+          await handlePsWakeup(host);
+        } else if (host.wakeable) {
           await wakeHostRpc(host, prefs.moonlightPath);
           showToast(`已向 ${host.name} 发送唤醒包`);
         } else {
@@ -956,7 +1094,7 @@ export default function App() {
       }
       await openAppsForHost(host);
     },
-    [beginPair, openAppsForHost, openHostOptions, showToast]
+    [beginPair, handlePsWakeup, openAppsForHost, openHostOptions, prefs.moonlightPath, psWakeMap, showToast]
   );
 
   const handleLaunchApp = useCallback(
@@ -1082,6 +1220,10 @@ export default function App() {
       setInfoModal(null);
       return;
     }
+    if (psWakeTarget) {
+      setPsWakeTarget(null);
+      return;
+    }
     if (renameTarget) {
       setRenameTarget(null);
       return;
@@ -1127,7 +1269,7 @@ export default function App() {
     } else if (caps.kind === 'android') {
       void quitShell();
     }
-  }, [addOpen, confirmModal, ctxMenu, infoModal, onlyOverridden, oskOpen, page, pairState, pickerState, renameTarget, segue, settingsSearch, settingsZone]);
+  }, [addOpen, confirmModal, ctxMenu, infoModal, onlyOverridden, oskOpen, page, pairState, pickerState, psWakeTarget, renameTarget, segue, settingsSearch, settingsZone]);
 
   const openSettings = useCallback(() => {
     if (page === 'settings' && !settingsHost) return;
@@ -1174,7 +1316,7 @@ export default function App() {
         goBack();
         return;
       }
-      if (segue) {
+      if (segue || psWakeTarget) {
         return;
       }
       if (oskOpen) {
@@ -1548,7 +1690,7 @@ export default function App() {
         }
       }
     },
-    [activeSettingsHostId, addFocusIdx, addOpen, appFocus, appIdx, apps.length, confirmFocusIdx, confirmModal, ctxMenu, effectiveSchema.categories, goBack, handleClearHostSettings, handleEnterHost, handleLaunchApp, handleOpenPicker, handleOskKey, handleQuitApp, handleResetSetting, handleSettingChange, handleTriggerSettingAction, hostFocus, hostIdx, hosts, infoModal, onlyOverridden, openAppOptions, openHostOptions, openSettings, oskCursor, oskOpen, overriddenCount, page, pairState, pickerState, renameFocusIdx, renameTarget, segue, selectedApp, settingsCat, settingsEntries, settingsRowIdx, settingsZone]
+    [activeSettingsHostId, addFocusIdx, addOpen, appFocus, appIdx, apps.length, confirmFocusIdx, confirmModal, ctxMenu, effectiveSchema.categories, goBack, handleClearHostSettings, handleEnterHost, handleLaunchApp, handleOpenPicker, handleOskKey, handleQuitApp, handleResetSetting, handleSettingChange, handleTriggerSettingAction, hostFocus, hostIdx, hosts, infoModal, onlyOverridden, openAppOptions, openHostOptions, openSettings, oskCursor, oskOpen, overriddenCount, page, pairState, pickerState, psWakeTarget, renameFocusIdx, renameTarget, segue, selectedApp, settingsCat, settingsEntries, settingsRowIdx, settingsZone]
   );
 
   navRef.current = handleNavAction;
@@ -1739,6 +1881,7 @@ export default function App() {
                 {page === 'hosts' && (
                   <HostsView
                     hosts={hosts}
+                    psWakeMap={psWakeMap}
                     selectedIndex={hostIdx}
                     focusZone={hostFocus}
                     autoDiscover={prefs.enableMdns}
@@ -1943,6 +2086,57 @@ export default function App() {
               prev.map((h) => (h.id === renameTarget.id ? { ...h, name } : h))
             );
             showToast(`已重命名为 ${name}`);
+          }}
+        />
+
+        <PsWakeModal
+          open={Boolean(psWakeTarget)}
+          host={psWakeTarget}
+          entry={psWakeTarget ? psWakeMap[psWakeTarget.uuid ?? psWakeTarget.id] ?? null : null}
+          onClose={() => setPsWakeTarget(null)}
+          onRegister={async (hostIp, pin, accountId) => {
+            if (!psWakeTarget) return '未选择主机';
+            const hid = psWakeTarget.uuid ?? psWakeTarget.id;
+            try {
+              const saved = await psWakeRegisterRpc(hid, hostIp, pin, accountId);
+              setPsWakeMap((prev) => ({ ...prev, [hid]: saved }));
+              showToast('PS5 唤醒绑定成功');
+              return null;
+            } catch (err) {
+              return err instanceof Error ? err.message : String(err);
+            }
+          }}
+          onImportKey={async (hostIp, registKeyHex, nickname) => {
+            if (!psWakeTarget) return '未选择主机';
+            const hid = psWakeTarget.uuid ?? psWakeTarget.id;
+            try {
+              const saved = await psWakeImportKeyRpc(hid, hostIp, registKeyHex, nickname);
+              setPsWakeMap((prev) => ({ ...prev, [hid]: saved }));
+              showToast('已导入 PS5 唤醒凭据');
+              return null;
+            } catch (err) {
+              return err instanceof Error ? err.message : String(err);
+            }
+          }}
+          onProbe={async (hostIp) => {
+            if (!psWakeTarget) return;
+            await probePsWakeHost(psWakeTarget, hostIp);
+          }}
+          onWake={async (hostIp) => {
+            if (!psWakeTarget) return;
+            await handlePsWakeup(psWakeTarget, hostIp);
+          }}
+          onRemove={async () => {
+            if (!psWakeTarget) return;
+            const hid = psWakeTarget.uuid ?? psWakeTarget.id;
+            await psWakeRemoveRpc(hid);
+            setPsWakeMap((prev) => {
+              const copy = { ...prev };
+              delete copy[hid];
+              return copy;
+            });
+            setPsWakeTarget(null);
+            showToast('已解绑 PS5 唤醒凭据');
           }}
         />
 

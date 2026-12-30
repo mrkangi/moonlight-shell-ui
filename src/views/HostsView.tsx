@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock, Monitor, Plus } from 'lucide-react';
-import type { HostRecord } from '../lib/types';
+import type { HostRecord, PsWakeEntry } from '../lib/types';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
 
 export type HostFocusZone = 'topAdd' | 'topSettings' | 'rail' | 'cta' | 'options';
 
 export function HostsView({
   hosts,
+  psWakeMap = {},
   selectedIndex,
   focusZone,
   autoDiscover,
@@ -17,6 +18,7 @@ export function HostsView({
   onOpenAdd,
 }: {
   hosts: HostRecord[];
+  psWakeMap?: Record<string, PsWakeEntry>;
   selectedIndex: number;
   focusZone: HostFocusZone;
   autoDiscover: boolean;
@@ -29,6 +31,7 @@ export function HostsView({
   const [railOffset, setRailOffset] = useState(0);
   const safeIdx = hosts.length > 0 ? Math.min(Math.max(0, selectedIndex), hosts.length - 1) : 0;
   const selectedHost = hosts.length > 0 ? hosts[safeIdx] : null;
+  const selectedPsWake = selectedHost ? psWakeMap[selectedHost.uuid ?? selectedHost.id] : undefined;
 
   useEffect(() => {
     const el = tileRefs.current[Math.max(0, safeIdx - 2)];
@@ -91,13 +94,16 @@ export function HostsView({
         >
           {hosts.map((host, idx) => {
             const isSelected = idx === safeIdx;
+            const psEntry = psWakeMap[host.uuid ?? host.id];
             const tileClass = !host.online
               ? 'offline'
               : host.paired
                 ? 'online-paired'
                 : 'online-unpaired';
             const dotColor = !host.online
-              ? 'var(--ink-3)'
+              ? psEntry?.state === 'standby'
+                ? 'var(--sig-blue)'
+                : 'var(--ink-3)'
               : host.paired
                 ? 'var(--sig-green)'
                 : 'var(--sig-amber)';
@@ -177,14 +183,20 @@ export function HostsView({
                   <span
                     className={`dot ${
                       !selectedHost.online
-                        ? 'muted'
+                        ? selectedPsWake?.state === 'standby'
+                          ? 'blue'
+                          : 'muted'
                         : selectedHost.paired
                           ? 'green'
                           : 'amber'
                     }`}
                   />
                   {!selectedHost.online
-                    ? '离线'
+                    ? selectedPsWake?.state === 'standby'
+                      ? 'PS5 待机 · 可唤醒'
+                      : selectedPsWake?.registered
+                        ? '离线 · 已绑 PS5 唤醒'
+                        : '离线'
                     : selectedHost.paired
                       ? '在线 · 已配对'
                       : '在线 · 未配对'}
@@ -194,6 +206,7 @@ export function HostsView({
                   {selectedHost.address}
                   {selectedHost.latencyMs !== null ? ` · 延迟 ${selectedHost.latencyMs} ms` : ''}
                   {selectedHost.software ? ` · ${selectedHost.software}` : ''}
+                  {selectedPsWake?.registered ? ' · PS5 唤醒已就绪' : ''}
                 </p>
               </motion.div>
             </AnimatePresence>
@@ -206,9 +219,11 @@ export function HostsView({
               onClick={() => onEnterHost(selectedHost)}
             >
               {!selectedHost.online
-                ? selectedHost.wakeable
-                  ? '唤醒主机'
-                  : '选项'
+                ? selectedPsWake?.registered
+                  ? '唤醒 PS5'
+                  : selectedHost.wakeable
+                    ? '唤醒主机'
+                    : '选项'
                 : selectedHost.paired
                   ? '进入'
                   : '配对'}

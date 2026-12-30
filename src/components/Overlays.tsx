@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check } from 'lucide-react';
+import { SegBar } from './Controls';
 import { EASE_OUT } from '../lib/motion';
+import type { HostRecord, PsWakeEntry } from '../lib/types';
 
 export function ModalSheet({
   open,
@@ -343,6 +345,263 @@ export function ConfirmModal({
           {confirmLabel}
         </button>
       </div>
+    </ModalSheet>
+  );
+}
+
+export function PsWakeModal({
+  open,
+  host,
+  entry,
+  onClose,
+  onRegister,
+  onImportKey,
+  onProbe,
+  onWake,
+  onRemove,
+}: {
+  open: boolean;
+  host: HostRecord | null;
+  entry: PsWakeEntry | null;
+  onClose: () => void;
+  onRegister: (hostIp: string, pin: string, accountId: string) => Promise<string | null>;
+  onImportKey: (hostIp: string, registKeyHex: string, nickname: string) => Promise<string | null>;
+  onProbe: (hostIp: string) => Promise<void>;
+  onWake: (hostIp: string) => Promise<void>;
+  onRemove: () => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'pin' | 'key'>('pin');
+  const [rebind, setRebind] = useState(false);
+  const [psIp, setPsIp] = useState('');
+  const [pin, setPin] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [keyHex, setKeyHex] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open && host) {
+      setRebind(false);
+      setPsIp(entry?.host || host.address || '');
+      setPin('');
+      setAccountId('');
+      setKeyHex('');
+      setNickname(entry?.nickname || host.name || '');
+      setError(null);
+      setBusy(false);
+    }
+  }, [open, host, entry]);
+
+  if (!host) return null;
+
+  const showBoundPanel = Boolean(entry && entry.registered && !rebind);
+  const stateText =
+    entry?.state === 'awake'
+      ? '已开机 (200 Ok)'
+      : entry?.state === 'standby'
+        ? '待机可唤醒 (620 Standby)'
+        : '状态未知（点击探测）';
+
+  const handleBindSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const err =
+      mode === 'pin'
+        ? await onRegister(psIp.trim(), pin.trim(), accountId.trim())
+        : await onImportKey(psIp.trim(), keyHex.trim(), nickname.trim());
+    setBusy(false);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setRebind(false);
+  };
+
+  return (
+    <ModalSheet open={open} onClose={onClose}>
+      <span className="sheet-kicker">PS5 远程唤醒 · {host.name}</span>
+      <h3 className="sheet-title">{showBoundPanel ? '已绑定 PS5 唤醒凭据' : '绑定 PS5 唤醒'}</h3>
+
+      {showBoundPanel && entry ? (
+        <div className="pswake-panel">
+          <div className="pswake-kv">
+            <div>
+              <span className="pswake-k">当前状态</span>
+              <span className="pswake-v">
+                <span
+                  className={`dot ${
+                    entry.state === 'awake'
+                      ? 'green'
+                      : entry.state === 'standby'
+                        ? 'blue'
+                        : 'muted'
+                  }`}
+                />
+                {stateText}
+              </span>
+            </div>
+            <div>
+              <span className="pswake-k">PS5 地址</span>
+              <span className="pswake-v">{entry.host || host.address || '未指定'}</span>
+            </div>
+            {entry.nickname && (
+              <div>
+                <span className="pswake-k">主机昵称</span>
+                <span className="pswake-v">{entry.nickname}</span>
+              </div>
+            )}
+            {entry.mac && (
+              <div>
+                <span className="pswake-k">MAC</span>
+                <span className="pswake-v">{entry.mac}</span>
+              </div>
+            )}
+          </div>
+          <div className="sheet-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn sm danger-text"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await onRemove();
+                setBusy(false);
+              }}
+            >
+              解绑
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() => setRebind(true)}
+            >
+              重新绑定
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await onProbe(entry.host || host.address);
+                setBusy(false);
+              }}
+            >
+              探测状态
+            </button>
+            <button
+              type="button"
+              className="btn sm solid"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await onWake(entry.host || host.address);
+                setBusy(false);
+                onClose();
+              }}
+            >
+              发送唤醒
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleBindSubmit} className="pswake-form">
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 2 }}>
+            <SegBar
+              groupId="pswake-mode"
+              value={mode}
+              options={[
+                { value: 'pin', label: 'PIN 注册' },
+                { value: 'key', label: '导入 Key' },
+              ]}
+              onChange={(v) => {
+                setMode(v === 'key' ? 'key' : 'pin');
+                setError(null);
+              }}
+            />
+          </div>
+          <p className="sheet-sub">
+            {mode === 'pin'
+              ? '在 PS5 打开「设定 → 系统 → 远程游玩 → 连接设备」，保持 8 位 PIN 页面打开。'
+              : '若已在 chiaki-ng / PXPlay 配对，可直接填入 rp_regist_key（最多 8 位十六进制）。'}
+          </p>
+          <label className="field-label" htmlFor="pswake-ip">
+            PS5 局域网 IP
+          </label>
+          <input
+            id="pswake-ip"
+            className="text-input"
+            placeholder="例如 192.168.1.50"
+            value={psIp}
+            onChange={(e) => setPsIp(e.target.value)}
+          />
+          {mode === 'pin' ? (
+            <>
+              <label className="field-label" htmlFor="pswake-pin">
+                8 位配对 PIN
+              </label>
+              <input
+                id="pswake-pin"
+                className="text-input"
+                inputMode="numeric"
+                placeholder="例如 12345678"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+              />
+              <label className="field-label" htmlFor="pswake-acc">
+                PSN Account ID（Base64 或 64 位数字 ID）
+              </label>
+              <input
+                id="pswake-acc"
+                className="text-input"
+                placeholder="支持直接粘贴 Base64 或纯数字用户 ID"
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <label className="field-label" htmlFor="pswake-key">
+                rp_regist_key（Hex）
+              </label>
+              <input
+                id="pswake-key"
+                className="text-input"
+                placeholder="例如 1a2b3c4d"
+                value={keyHex}
+                onChange={(e) => setKeyHex(e.target.value)}
+              />
+              <label className="field-label" htmlFor="pswake-nick">
+                备注名称（可选）
+              </label>
+              <input
+                id="pswake-nick"
+                className="text-input"
+                placeholder="例如 PS5 客厅"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+              />
+            </>
+          )}
+          {error && <p className="field-error">{error}</p>}
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() => (rebind ? setRebind(false) : onClose())}
+            >
+              {rebind ? '返回' : '取消'}
+            </button>
+            <button type="submit" className="btn sm solid" disabled={busy}>
+              {busy ? '正在绑定…' : mode === 'pin' ? '注册绑定' : '保存绑定'}
+            </button>
+          </div>
+        </form>
+      )}
     </ModalSheet>
   );
 }

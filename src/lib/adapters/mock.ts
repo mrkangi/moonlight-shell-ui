@@ -8,10 +8,29 @@ import {
   type SettingPrimitive,
   type SettingsSchema,
 } from '../settingsProtocol';
-import type { ShellState } from '../types';
+import type { PsWakeDdpHost, PsWakeEntry, ShellState } from '../types';
 
 const STORAGE_KEY = 'moonlight-shell-state-v1';
 const HOST_OVERRIDES_KEY = 'moonlight-shell-host-overrides-v1';
+const PS_WAKE_KEY = 'moonlight-shell-ps-wake-v1';
+
+function loadMockPsWake(): Record<string, PsWakeEntry> {
+  try {
+    const raw = localStorage.getItem(PS_WAKE_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, PsWakeEntry>;
+  } catch {
+    // ignore corrupt mock cache
+  }
+  return {};
+}
+
+function saveMockPsWake(map: Record<string, PsWakeEntry>) {
+  try {
+    localStorage.setItem(PS_WAKE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 type OverrideMap = Record<string, Record<string, SettingPrimitive>>;
 
@@ -91,6 +110,7 @@ export const mockAdapter: PlatformAdapter = {
     supportsVirtualDisplay: false,
     supportsNativeSettings: false,
     supportsWake: true,
+    supportsPsWake: true,
     supportsRename: true,
     supportsAppHiddenToggle: true,
     supportsAppDirectLaunch: true,
@@ -260,5 +280,78 @@ export const mockAdapter: PlatformAdapter = {
 
   async startStream() {
     await new Promise((r) => setTimeout(r, 1200));
+  },
+
+  async psWakeList() {
+    return loadMockPsWake();
+  },
+
+  async psWakeSearch(host): Promise<PsWakeDdpHost[]> {
+    await new Promise((r) => setTimeout(r, 300));
+    return [
+      {
+        ip: host || '192.168.1.50',
+        statusCode: 620,
+        statusReason: 'Server Standby',
+        state: 'standby',
+        hostId: 'AABBCCDDEEFF',
+        hostName: 'PS5-LivingRoom',
+        hostType: 'PS5',
+        systemVersion: '10010000',
+        runningAppName: null,
+      },
+    ];
+  },
+
+  async psWakeRegister(hostId, host, pin, accountId) {
+    if (!/^\d{8}$/.test(pin.replace(/[\s-]/g, ''))) {
+      throw new Error('PS5 PIN 必须为 8 位数字');
+    }
+    if (!accountId.trim()) {
+      throw new Error('请输入 PSN Account ID 或 64 位数字 ID');
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    const entry: PsWakeEntry = {
+      registered: true,
+      host: host.trim() || '192.168.1.50',
+      nickname: 'PS5-LivingRoom',
+      mac: 'AA:BB:CC:DD:EE:FF',
+      registeredAt: Math.floor(Date.now() / 1000),
+      state: 'awake',
+    };
+    const all = loadMockPsWake();
+    all[hostId] = entry;
+    saveMockPsWake(all);
+    return entry;
+  },
+
+  async psWakeImportKey(hostId, host, registKeyHex, nickname) {
+    const clean = registKeyHex.trim().replace(/^0x/i, '');
+    if (!/^[0-9a-fA-F]{1,16}$/.test(clean)) {
+      throw new Error('rp_regist_key 应为十六进制字符串（最多 8–16 位）');
+    }
+    const entry: PsWakeEntry = {
+      registered: true,
+      host: host.trim() || '192.168.1.50',
+      nickname: nickname?.trim() || 'PS5',
+      mac: '',
+      registeredAt: Math.floor(Date.now() / 1000),
+      state: 'standby',
+    };
+    const all = loadMockPsWake();
+    all[hostId] = entry;
+    saveMockPsWake(all);
+    return entry;
+  },
+
+  async psWakeWakeup(_hostId, host) {
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true, target: host || '192.168.1.50' };
+  },
+
+  async psWakeRemove(hostId) {
+    const all = loadMockPsWake();
+    delete all[hostId];
+    saveMockPsWake(all);
   },
 };

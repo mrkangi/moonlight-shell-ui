@@ -4,6 +4,8 @@ import type {
   AppRecord,
   HostRecord,
   PlatformCapabilities,
+  PsWakeDdpHost,
+  PsWakeEntry,
   ShellState,
   StreamPrefs,
 } from './types';
@@ -155,6 +157,49 @@ export function startStream(
   prefs: StreamPrefs
 ): Promise<void> {
   return getPlatformAdapter().startStream(host, app, prefs);
+}
+
+export function psWakeListRpc(): Promise<Record<string, PsWakeEntry>> {
+  return getPlatformAdapter().psWakeList();
+}
+
+export function psWakeSearchRpc(
+  host?: string,
+  timeoutMs?: number,
+  ps4?: boolean
+): Promise<PsWakeDdpHost[]> {
+  return getPlatformAdapter().psWakeSearch(host, timeoutMs, ps4);
+}
+
+export function psWakeRegisterRpc(
+  hostId: string,
+  host: string,
+  pin: string,
+  accountId: string,
+  isUserId?: boolean
+): Promise<PsWakeEntry> {
+  return getPlatformAdapter().psWakeRegister(hostId, host, pin, accountId, isUserId);
+}
+
+export function psWakeImportKeyRpc(
+  hostId: string,
+  host: string,
+  registKeyHex: string,
+  nickname?: string
+): Promise<PsWakeEntry> {
+  return getPlatformAdapter().psWakeImportKey(hostId, host, registKeyHex, nickname);
+}
+
+export function psWakeWakeupRpc(
+  hostId: string,
+  host?: string,
+  ps4?: boolean
+): Promise<{ ok: boolean; target?: string }> {
+  return getPlatformAdapter().psWakeWakeup(hostId, host, ps4);
+}
+
+export function psWakeRemoveRpc(hostId: string): Promise<void> {
+  return getPlatformAdapter().psWakeRemove(hostId);
 }
 
 export function generatePin(): string {
