@@ -271,6 +271,14 @@ export const androidAdapter: PlatformAdapter = {
     });
   },
 
+  psWakeSleep(hostId, host, timeoutMs) {
+    return callNative<{ ok: boolean; target?: string }>('psWakeSleep', {
+      hostId,
+      host: host ?? '',
+      timeoutMs: timeoutMs ?? 8000,
+    });
+  },
+
   async psWakeRemove(hostId) {
     await callNative('psWakeRemove', { hostId });
   },

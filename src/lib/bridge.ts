@@ -198,6 +198,14 @@ export function psWakeWakeupRpc(
   return getPlatformAdapter().psWakeWakeup(hostId, host, ps4);
 }
 
+export function psWakeSleepRpc(
+  hostId: string,
+  host?: string,
+  timeoutMs?: number
+): Promise<{ ok: boolean; target?: string }> {
+  return getPlatformAdapter().psWakeSleep(hostId, host, timeoutMs);
+}
+
 export function psWakeRemoveRpc(hostId: string): Promise<void> {
   return getPlatformAdapter().psWakeRemove(hostId);
 }

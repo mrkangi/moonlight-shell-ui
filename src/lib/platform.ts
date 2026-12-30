@@ -83,6 +83,7 @@ export interface PlatformAdapter {
     nickname?: string
   ): Promise<PsWakeEntry>;
   psWakeWakeup(hostId: string, host?: string, ps4?: boolean): Promise<{ ok: boolean; target?: string }>;
+  psWakeSleep(hostId: string, host?: string, timeoutMs?: number): Promise<{ ok: boolean; target?: string }>;
   psWakeRemove(hostId: string): Promise<void>;
 }
 

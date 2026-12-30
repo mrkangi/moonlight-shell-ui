@@ -224,6 +224,14 @@ export const tauriAdapter: PlatformAdapter = {
     });
   },
 
+  psWakeSleep(hostId, host, timeoutMs) {
+    return invoke<{ ok: boolean; target?: string }>('ps_wake_sleep', {
+      hostId,
+      host: host ?? null,
+      timeoutMs: timeoutMs ?? 8000,
+    });
+  },
+
   async psWakeRemove(hostId) {
     await invoke('ps_wake_remove', { hostId });
   },

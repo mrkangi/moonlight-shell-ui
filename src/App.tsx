@@ -37,6 +37,7 @@ import {
   psWakeRegisterRpc,
   psWakeRemoveRpc,
   psWakeSearchRpc,
+  psWakeSleepRpc,
   psWakeWakeupRpc,
   quitRunningApp,
   quitShell,
@@ -205,6 +206,7 @@ export default function App() {
     title: string;
     message: string;
     confirmLabel: string;
+    danger?: boolean;
     onConfirm: () => void;
   } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
@@ -886,6 +888,79 @@ export default function App() {
     [psWakeMap, showToast]
   );
 
+  const executePsSleep = useCallback(
+    async (host: HostRecord, ipOverride?: string) => {
+      const hid = host.uuid ?? host.id;
+      const targetIp = ipOverride || psWakeMap[hid]?.host || host.address;
+      if (host.online && host.paired && host.currentGameId && host.currentGameId !== 0) {
+        showToast(`正在先结束 ${host.name} 上的当前串流…`);
+        try {
+          await quitRunningApp(host, prefs.moonlightPath);
+          setHosts((prev) =>
+            prev.map((h) => (h.id === host.id ? { ...h, currentGameId: 0 } : h))
+          );
+        } catch (err) {
+          showToast(
+            `结束当前串流失败，已取消进入待机：${err instanceof Error ? err.message : String(err)}`
+          );
+          return;
+        }
+      }
+      try {
+        await psWakeSleepRpc(hid, targetIp, 8000);
+        showToast(`已发送 PS5 待机指令，正在确认状态…`);
+        for (let i = 0; i < 6; i++) {
+          await new Promise((r) => window.setTimeout(r, 2000));
+          const found = await psWakeSearchRpc(targetIp, 1200).catch(() => []);
+          if (found.length) {
+            setPsWakeMap((prev) =>
+              prev[hid] ? { ...prev, [hid]: { ...prev[hid], state: found[0].state } } : prev
+            );
+            if (found[0].state === 'standby') {
+              showToast(`${host.name} 已进入待机`);
+              if (isNativeShell()) {
+                getHostsRpc(prefs.moonlightPath)
+                  .then((list) => setHosts(list))
+                  .catch(() => {});
+              }
+              return;
+            }
+          }
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [prefs.moonlightPath, psWakeMap, showToast]
+  );
+
+  const requestPsSleep = useCallback(
+    (host: HostRecord, ipOverride?: string) => {
+      const hid = host.uuid ?? host.id;
+      const entry = psWakeMap[hid];
+      if (!entry?.registered || !entry.canSleep) {
+        showToast('进入待机需使用 PIN 重新绑定 PS5');
+        return;
+      }
+      const hasRunningGame = Boolean(
+        host.online && host.paired && host.currentGameId && host.currentGameId !== 0
+      );
+      setConfirmModal({
+        title: `让「${host.name}」进入待机？`,
+        message: hasRunningGame
+          ? '检测到主机正在运行游戏或串流，将先尝试结束当前会话，再发送 PS5 待机指令。'
+          : '将通过 PS5 Remote Play 控制通道发送待机指令（不会开启音视频流）。',
+        confirmLabel: '进入待机',
+        danger: false,
+        onConfirm: () => {
+          setConfirmModal(null);
+          void executePsSleep(host, ipOverride);
+        },
+      });
+    },
+    [executePsSleep, psWakeMap, showToast]
+  );
+
   const openHostOptions = useCallback(
     (host: HostRecord, anchor: { x: number; y: number }) => {
       const hid = host.uuid ?? host.id;
@@ -938,6 +1013,13 @@ export default function App() {
         },
       });
       if (caps.supportsPsWake) {
+        if (psEntry?.registered && psEntry.canSleep && psEntry.state !== 'standby' && (host.online || psEntry.state === 'awake')) {
+          items.push({
+            id: 'psSleep',
+            label: '让 PS5 进入待机',
+            onSelect: () => requestPsSleep(host),
+          });
+        }
         if (psEntry?.registered) {
           items.push({
             id: 'psProbe',
@@ -1012,7 +1094,7 @@ export default function App() {
         activeIndex: 0,
       });
     },
-    [caps.supportsPsWake, caps.supportsRename, handlePsWakeup, openAppsForHost, prefs.moonlightPath, probePsWakeHost, psWakeMap, showToast]
+    [caps.supportsPsWake, caps.supportsRename, handlePsWakeup, openAppsForHost, prefs.moonlightPath, probePsWakeHost, psWakeMap, requestPsSleep, showToast]
   );
 
   const openAppOptions = useCallback(
@@ -2126,6 +2208,10 @@ export default function App() {
             if (!psWakeTarget) return;
             await handlePsWakeup(psWakeTarget, hostIp);
           }}
+          onSleep={(hostIp) => {
+            if (!psWakeTarget) return;
+            requestPsSleep(psWakeTarget, hostIp);
+          }}
           onRemove={async () => {
             if (!psWakeTarget) return;
             const hid = psWakeTarget.uuid ?? psWakeTarget.id;
@@ -2153,6 +2239,7 @@ export default function App() {
           title={confirmModal?.title ?? ''}
           message={confirmModal?.message ?? ''}
           confirmLabel={confirmModal?.confirmLabel ?? '确定'}
+          danger={confirmModal?.danger ?? true}
           focusIndex={confirmFocusIdx}
           onCancel={() => setConfirmModal(null)}
           onConfirm={() => confirmModal?.onConfirm()}

@@ -358,6 +358,7 @@ export function PsWakeModal({
   onImportKey,
   onProbe,
   onWake,
+  onSleep,
   onRemove,
 }: {
   open: boolean;
@@ -368,6 +369,7 @@ export function PsWakeModal({
   onImportKey: (hostIp: string, registKeyHex: string, nickname: string) => Promise<string | null>;
   onProbe: (hostIp: string) => Promise<void>;
   onWake: (hostIp: string) => Promise<void>;
+  onSleep: (hostIp: string) => void;
   onRemove: () => Promise<void>;
 }) {
   const [mode, setMode] = useState<'pin' | 'key'>('pin');
@@ -458,6 +460,12 @@ export function PsWakeModal({
                 <span className="pswake-v">{entry.mac}</span>
               </div>
             )}
+            <div>
+              <span className="pswake-k">待机控制</span>
+              <span className="pswake-v">
+                {entry.canSleep ? '已就绪（复用 PIN 绑定）' : '需 PIN 重新绑定后可用'}
+              </span>
+            </div>
           </div>
           <div className="sheet-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
             <button
@@ -492,6 +500,20 @@ export function PsWakeModal({
             >
               探测状态
             </button>
+            {entry.state !== 'standby' && (
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy || !entry.canSleep}
+                title={entry.canSleep ? '先结束当前串流再让 PS5 进入待机' : '仅 PIN 绑定支持进入待机'}
+                onClick={() => {
+                  onClose();
+                  onSleep(entry.host || host.address);
+                }}
+              >
+                进入待机
+              </button>
+            )}
             <button
               type="button"
               className="btn sm solid"

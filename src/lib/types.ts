@@ -104,6 +104,7 @@ export const GLYPHS: Record<'xbox' | 'ps', GamepadGlyphs> = {
 
 export interface PsWakeEntry {
   registered: boolean;
+  canSleep?: boolean;
   host: string;
   nickname: string;
   mac: string;

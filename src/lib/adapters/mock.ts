@@ -313,6 +313,7 @@ export const mockAdapter: PlatformAdapter = {
     await new Promise((r) => setTimeout(r, 400));
     const entry: PsWakeEntry = {
       registered: true,
+      canSleep: true,
       host: host.trim() || '192.168.1.50',
       nickname: 'PS5-LivingRoom',
       mac: 'AA:BB:CC:DD:EE:FF',
@@ -332,6 +333,7 @@ export const mockAdapter: PlatformAdapter = {
     }
     const entry: PsWakeEntry = {
       registered: true,
+      canSleep: false,
       host: host.trim() || '192.168.1.50',
       nickname: nickname?.trim() || 'PS5',
       mac: '',
@@ -346,6 +348,19 @@ export const mockAdapter: PlatformAdapter = {
 
   async psWakeWakeup(_hostId, host) {
     await new Promise((r) => setTimeout(r, 300));
+    return { ok: true, target: host || '192.168.1.50' };
+  },
+
+  async psWakeSleep(hostId, host) {
+    await new Promise((r) => setTimeout(r, 350));
+    const all = loadMockPsWake();
+    if (all[hostId]) {
+      if (!all[hostId].canSleep) {
+        throw new Error('当前绑定不含待机凭据（rp_key），请使用 PIN 重新绑定');
+      }
+      all[hostId] = { ...all[hostId], state: 'standby' };
+      saveMockPsWake(all);
+    }
     return { ok: true, target: host || '192.168.1.50' };
   },
 
